@@ -182,10 +182,8 @@ def reorder_itinerary_items(day: TripDay, item_ids: list):
         end_time=None,
     )
 
-    # 기존 경로는 변경된 방문 순서와 맞지 않을 수 있음
-    ItineraryRoute.objects.filter(
-        from_item__day=day,
-    ).delete()
+    # 변경된 방문 순서에 맞춰 이동 구간 동기화
+    sync_itinerary_routes(day)
 
     return list(
         ItineraryItem.objects

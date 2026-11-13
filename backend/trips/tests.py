@@ -14,7 +14,7 @@ from trips.models import (
     ItineraryItem,
     ItineraryRoute,
 )
-from .services import create_trip
+from .services import create_trip, sync_itinerary_routes
 
 
 class TripAPITest(APITestCase):
@@ -474,6 +474,61 @@ class ItineraryReorderAPITest(APITestCase):
         self.assertEqual(
             fixed_item.end_time.strftime("%H:%M"),
             "13:00",
+        )
+
+    def test_reorder_preserves_unchanged_route(self):
+        # 최초 이동 구간 생성
+        sync_itinerary_routes(self.day)
+
+        # 첫 번째 이동 구간을 도보로 변경
+        route = ItineraryRoute.objects.get(
+            from_item=self.items[0],
+            to_item=self.items[1],
+        )
+        route.transport_mode = "walking"
+        route.save(update_fields=["transport_mode"])
+
+        original_route_id = route.id
+
+        # 기존: 카페 → 식당 → 해변
+        # 변경: 해변 → 카페 → 식당
+        response = self.client.post(
+            self.url,
+            {
+                "item_ids": [
+                    str(self.items[2].id),
+                    str(self.items[0].id),
+                    str(self.items[1].id),
+                ]
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        # 카페 → 식당 구간이 그대로 유지되는지 확인
+        route.refresh_from_db()
+
+        self.assertEqual(route.id, original_route_id)
+        self.assertEqual(route.transport_mode, "walking")
+
+        # 기존 식당 → 해변 구간은 삭제됐는지 확인
+        self.assertFalse(
+            ItineraryRoute.objects.filter(
+                from_item=self.items[1],
+                to_item=self.items[2],
+            ).exists()
+        )
+
+        # 새로운 해변 → 카페 구간이 생성됐는지 확인
+        self.assertTrue(
+            ItineraryRoute.objects.filter(
+                from_item=self.items[2],
+                to_item=self.items[0],
+            ).exists()
         )
 
 class ItineraryRouteSyncAPITest(APITestCase):
