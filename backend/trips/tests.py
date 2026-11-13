@@ -1,3 +1,431 @@
-from django.test import TestCase
+from datetime import date
 
-# Create your tests here.
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from accounts.models import User
+from trips.models import (
+    Trip,
+    TripDay,
+    Place,
+    TripPlace,
+    ItineraryItem,
+    ItineraryRoute,
+)
+from .services import create_trip
+
+
+class TripAPITest(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="test@example.com",
+            password="testpassword123",
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+        self.trip = create_trip(
+            user=self.user,
+            validated_data={
+                "title": "제주도 여행",
+                "start_date": date(2026, 12, 20),
+                "end_date": date(2026, 12, 22),
+            },
+        )
+
+    def test_sync_trip_creates_new_day(self):
+        original_day_ids = list(
+            self.trip.days.values_list("id", flat=True)
+        )
+
+        url = reverse(
+            "trip-detail",
+            kwargs={"pk": self.trip.pk},
+        )
+
+        response = self.client.patch(
+            url,
+            {"end_date": "2026-12-23"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.trip.refresh_from_db()
+
+        self.assertEqual(
+            self.trip.end_date,
+            date(2026, 12, 23),
+        )
+
+        self.assertEqual(
+            TripDay.objects.filter(trip=self.trip).count(),
+            4,
+        )
+
+        self.assertEqual(
+            list(
+                self.trip.days.order_by("day_number")
+                .values_list("id", flat=True)
+            )[:3],
+            original_day_ids,
+        )
+
+    def test_shorten_trip_is_rejected(self):
+        url = reverse(
+            "trip-detail",
+            kwargs={"pk": self.trip.pk},
+        )
+
+        response = self.client.patch(
+            url,
+            {"end_date": "2026-12-21"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.trip.refresh_from_db()
+
+        self.assertEqual(
+            self.trip.end_date,
+            date(2026, 12, 22),
+        )
+
+        self.assertEqual(
+            self.trip.days.count(),
+            3,
+        )
+
+class ItineraryItemAPITest(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="itinerary@example.com",
+            password="testpassword123",
+        )
+        self.client.force_authenticate(user=self.user)
+
+        self.trip = create_trip(
+            user=self.user,
+            validated_data={
+                "title": "부산 여행",
+                "start_date": date(2026, 12, 10),
+                "end_date": date(2026, 12, 12),
+            },
+        )
+
+        self.day = self.trip.days.get(day_number=1)
+
+        self.place = Place.objects.create(
+            name="해운대 해수욕장",
+        )
+        self.trip_place = TripPlace.objects.create(
+            trip=self.trip,
+            place=self.place,
+        )
+
+        self.url = reverse(
+            "itinerary-item-list",
+            kwargs={
+                "trip_id": self.trip.id,
+                "day_id": self.day.id,
+            },
+        )
+
+    def test_same_place_can_be_visited_twice(self):
+        for order in [1, 2]:
+            response = self.client.post(
+                self.url,
+                {
+                    "trip_place": str(self.trip_place.id),
+                    "order": order,
+                },
+                format="json",
+            )
+
+            self.assertEqual(
+                response.status_code,
+                status.HTTP_201_CREATED,
+            )
+
+        self.assertEqual(
+            ItineraryItem.objects.filter(
+                day=self.day,
+                trip_place=self.trip_place,
+            ).count(),
+            2,
+        )
+
+    def test_duplicate_order_is_rejected(self):
+        ItineraryItem.objects.create(
+            day=self.day,
+            trip_place=self.trip_place,
+            order=1,
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "trip_place": str(self.trip_place.id),
+                "order": 1,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_place_from_another_trip_is_rejected(self):
+        another_trip = create_trip(
+            user=self.user,
+            validated_data={
+                "title": "제주 여행",
+                "start_date": date(2026, 12, 20),
+                "end_date": date(2026, 12, 22),
+            },
+        )
+
+        another_trip_place = TripPlace.objects.create(
+            trip=another_trip,
+            place=self.place,
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "trip_place": str(another_trip_place.id),
+                "order": 1,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+class ItineraryReorderAPITest(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="reorder@example.com",
+            password="testpassword123",
+        )
+        self.client.force_authenticate(user=self.user)
+
+        self.trip = create_trip(
+            user=self.user,
+            validated_data={
+                "title": "부산 여행",
+                "start_date": date(2026, 12, 10),
+                "end_date": date(2026, 12, 12),
+            },
+        )
+
+        self.day = self.trip.days.get(day_number=1)
+
+        self.items = []
+
+        for order, name in enumerate(
+            ["해운대", "식당", "광안리"],
+            start=1,
+        ):
+            place = Place.objects.create(name=name)
+            trip_place = TripPlace.objects.create(
+                trip=self.trip,
+                place=place,
+            )
+            item = ItineraryItem.objects.create(
+                day=self.day,
+                trip_place=trip_place,
+                order=order,
+            )
+            self.items.append(item)
+
+        self.url = reverse(
+            "itinerary-item-reorder",
+            kwargs={
+                "trip_id": self.trip.id,
+                "day_id": self.day.id,
+            },
+        )
+
+    def test_reorder_success(self):
+        new_order = [
+            self.items[2].id,
+            self.items[0].id,
+            self.items[1].id,
+        ]
+
+        response = self.client.post(
+            self.url,
+            {"item_ids": [str(pk) for pk in new_order]},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        actual_order = list(
+            ItineraryItem.objects.filter(day=self.day)
+            .order_by("order")
+            .values_list("id", flat=True)
+        )
+
+        self.assertEqual(actual_order, new_order)
+
+    def test_reorder_missing_item_returns_400(self):
+        response = self.client.post(
+            self.url,
+            {
+                "item_ids": [
+                    str(self.items[0].id),
+                    str(self.items[1].id),
+                ]
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_reorder_duplicate_item_returns_400(self):
+        response = self.client.post(
+            self.url,
+            {
+                "item_ids": [
+                    str(self.items[0].id),
+                    str(self.items[0].id),
+                    str(self.items[1].id),
+                ]
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_same_order_preserves_times_and_routes(self):
+        first_item = self.items[0]
+
+        first_item.start_time = "10:00"
+        first_item.end_time = "11:00"
+        first_item.save(update_fields=["start_time", "end_time"])
+
+        route = ItineraryRoute.objects.create(
+            from_item=self.items[0],
+            to_item=self.items[1],
+            transport_mode=ItineraryRoute.TransportMode.WALKING,
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                "item_ids": [
+                    str(item.id) for item in self.items
+                ]
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        first_item.refresh_from_db()
+
+        self.assertEqual(
+            first_item.start_time.strftime("%H:%M"),
+            "10:00",
+        )
+        self.assertEqual(
+            first_item.end_time.strftime("%H:%M"),
+            "11:00",
+        )
+        self.assertTrue(
+            ItineraryRoute.objects.filter(pk=route.pk).exists()
+        )
+
+    def test_reorder_clears_auto_times_but_preserves_fixed_times(self):
+        auto_item = self.items[0]
+        fixed_item = self.items[1]
+
+        # 자동 계산 일정
+        auto_item.time_mode = ItineraryItem.TimeMode.AUTO
+        auto_item.start_time = "10:00"
+        auto_item.end_time = "11:00"
+        auto_item.duration_minutes = 60
+        auto_item.save(
+            update_fields=[
+                "time_mode",
+                "start_time",
+                "end_time",
+                "duration_minutes",
+            ]
+        )
+
+        # 고정 시간 일정
+        fixed_item.time_mode = ItineraryItem.TimeMode.FIXED
+        fixed_item.start_time = "12:00"
+        fixed_item.end_time = "13:00"
+        fixed_item.save(
+            update_fields=[
+                "time_mode",
+                "start_time",
+                "end_time",
+            ]
+        )
+
+        # 실제 방문 순서 변경: 1, 2, 3 → 3, 1, 2
+        response = self.client.post(
+            self.url,
+            {
+                "item_ids": [
+                    str(self.items[2].id),
+                    str(self.items[0].id),
+                    str(self.items[1].id),
+                ]
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        auto_item.refresh_from_db()
+        fixed_item.refresh_from_db()
+
+        # 자동 계산 시간은 초기화
+        self.assertIsNone(auto_item.start_time)
+        self.assertIsNone(auto_item.end_time)
+
+        # 체류시간은 유지
+        self.assertEqual(auto_item.duration_minutes, 60)
+
+        # 고정 시간은 유지
+        self.assertEqual(
+            fixed_item.start_time.strftime("%H:%M"),
+            "12:00",
+        )
+        self.assertEqual(
+            fixed_item.end_time.strftime("%H:%M"),
+            "13:00",
+        )

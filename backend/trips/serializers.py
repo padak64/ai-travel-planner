@@ -1,0 +1,143 @@
+from rest_framework import serializers
+
+from .models import ItineraryItem, Place, Trip, TripPlace
+
+
+class TripSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Trip
+        fields = [
+            "id",
+            "title",
+            "start_date",
+            "end_date",
+            "timezone",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "created_at",
+            "updated_at",
+        ]
+
+    def validate(self, attrs):
+        start_date = attrs.get(
+            "start_date",
+            getattr(self.instance, "start_date", None),
+        )
+        end_date = attrs.get(
+            "end_date",
+            getattr(self.instance, "end_date", None),
+        )
+
+        if start_date and end_date and end_date < start_date:
+            raise serializers.ValidationError(
+                {"end_date": "종료일은 시작일보다 빠를 수 없습니다."}
+            )
+
+        return attrs
+
+class TripPlaceSerializer(serializers.ModelSerializer):
+    place = serializers.PrimaryKeyRelatedField(
+        queryset=Place.objects.all(),
+    )
+
+    place_name = serializers.CharField(
+        source="place.name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = TripPlace
+        fields = [
+            "id",
+            "place",
+            "place_name",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "created_at",
+        ]
+
+class ItineraryItemSerializer(serializers.ModelSerializer):
+    trip_place = serializers.PrimaryKeyRelatedField(
+        queryset=TripPlace.objects.all(),
+    )
+
+    place_name = serializers.CharField(
+        source="trip_place.place.name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = ItineraryItem
+        fields = [
+            "id",
+            "trip_place",
+            "place_name",
+            "order",
+            "start_time",
+            "end_time",
+            "time_mode",
+            "duration_minutes",
+            "notes",
+        ]
+        read_only_fields = ["id", "place_name"]
+
+    def validate(self, attrs):
+        start_time = attrs.get(
+            "start_time",
+            getattr(self.instance, "start_time", None),
+        )
+        end_time = attrs.get(
+            "end_time",
+            getattr(self.instance, "end_time", None),
+        )
+        time_mode = attrs.get(
+            "time_mode",
+            getattr(self.instance, "time_mode", "auto"),
+        )
+        duration_minutes = attrs.get(
+            "duration_minutes",
+            getattr(self.instance, "duration_minutes", None),
+        )
+
+        if duration_minutes is not None and duration_minutes <= 0:
+            raise serializers.ValidationError({
+                "duration_minutes": "체류시간은 1분 이상이어야 합니다."
+            })
+
+        if time_mode in ("fixed", "preferred") and start_time is None:
+            raise serializers.ValidationError({
+                "start_time": "고정 또는 선호 시간에는 시작 시간이 필요합니다."
+            })
+
+        if (
+            start_time is not None
+            and end_time is not None
+            and end_time <= start_time
+        ):
+            raise serializers.ValidationError({
+                "end_time": "종료 시간은 시작 시간보다 늦어야 합니다."
+            })
+
+        return attrs
+
+class ItineraryRouteSyncSerializer(serializers.Serializer):
+    pass
+
+class ItineraryReorderSerializer(serializers.Serializer):
+    item_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        allow_empty=True,
+    )
+
+    def validate_item_ids(self, value):
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError(
+                "중복된 방문 일정 ID가 있습니다."
+            )
+
+        return value

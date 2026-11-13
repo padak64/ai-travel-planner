@@ -1,0 +1,54 @@
+from django.urls import path
+from rest_framework.routers import DefaultRouter
+
+from .views import (
+    ItineraryItemViewSet,
+    TripPlaceViewSet,
+    TripViewSet,
+    ItineraryRouteViewSet,
+)
+
+
+router = DefaultRouter()
+router.register("", TripViewSet, basename="trip")
+
+trip_place_list = TripPlaceViewSet.as_view({
+    "get": "list",
+    "post": "create",
+})
+
+itinerary_item_list = ItineraryItemViewSet.as_view({
+    "get": "list",
+    "post": "create",
+})
+
+itinerary_item_reorder = ItineraryItemViewSet.as_view({
+    "post": "reorder",
+})
+
+itinerary_route_sync = ItineraryRouteViewSet.as_view({
+    "post": "sync",
+})
+
+urlpatterns = [
+    path(
+        "<uuid:trip_id>/days/<uuid:day_id>/items/",
+        itinerary_item_list,
+        name="itinerary-item-list",
+    ),
+    path(
+        "<uuid:trip_id>/places/",
+        trip_place_list,
+        name="trip-place-list",
+    ),
+    path(
+        "<uuid:trip_id>/days/<uuid:day_id>/routes/sync/",
+        itinerary_route_sync,
+        name="itinerary-route-sync",
+    ),
+    path(
+        "<uuid:trip_id>/days/<uuid:day_id>/items/reorder/",
+        itinerary_item_reorder,
+        name="itinerary-item-reorder",
+    ),
+] + router.urls
