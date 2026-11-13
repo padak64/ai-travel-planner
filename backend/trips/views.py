@@ -13,6 +13,7 @@ from .serializers import (
     TripSerializer,
     ItineraryRouteSyncSerializer,
     ItineraryReorderSerializer,
+    ItineraryRouteUpdateSerializer,
 )
 from .services import create_trip, sync_trip_days, sync_itinerary_routes, reorder_itinerary_items
 
@@ -178,12 +179,55 @@ class ItineraryRouteViewSet(viewsets.GenericViewSet):
             trip__user=self.request.user,
         )
 
+    def get_queryset(self):
+        day = self.get_day()
+
+        return ItineraryRoute.objects.filter(
+            from_item__day=day,
+            to_item__day=day,
+        )
+
     @action(detail=False, methods=["post"])
     def sync(self, request, *args, **kwargs):
         day = self.get_day()
         routes = sync_itinerary_routes(day)
 
         return Response({
-            "created_count": len(routes),
-            "message": "이동 구간이 생성되었습니다.",
+            "route_count": len(routes),
+            "message": "이동 구간이 동기화되었습니다.",
         })
+
+    @action(detail=True, methods=["patch"])
+    def transport(self, request, *args, **kwargs):
+        route = self.get_object()
+
+        serializer = ItineraryRouteUpdateSerializer(
+            route,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        new_mode = serializer.validated_data.get(
+            "transport_mode",
+            route.transport_mode,
+        )
+
+        if new_mode != route.transport_mode:
+            route.transport_mode = new_mode
+            route.duration_minutes = None
+            route.distance_meters = None
+            route.provider = ""
+            route.fetched_at = None
+
+            route.save(update_fields=[
+                "transport_mode",
+                "duration_minutes",
+                "distance_meters",
+                "provider",
+                "fetched_at",
+            ])
+
+        return Response(
+            ItineraryRouteUpdateSerializer(route).data
+        )

@@ -30,6 +30,10 @@ itinerary_route_sync = ItineraryRouteViewSet.as_view({
     "post": "sync",
 })
 
+itinerary_route_transport = ItineraryRouteViewSet.as_view({
+    "patch": "transport",
+})
+
 urlpatterns = [
     path(
         "<uuid:trip_id>/days/<uuid:day_id>/items/",
@@ -50,5 +54,10 @@ urlpatterns = [
         "<uuid:trip_id>/days/<uuid:day_id>/items/reorder/",
         itinerary_item_reorder,
         name="itinerary-item-reorder",
+    ),
+    path(
+        "<uuid:trip_id>/days/<uuid:day_id>/routes/<uuid:pk>/transport/",
+        itinerary_route_transport,
+        name="itinerary-route-transport",
     ),
 ] + router.urls

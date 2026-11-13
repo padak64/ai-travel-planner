@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import ItineraryItem, Place, Trip, TripPlace
+from .models import ItineraryItem, Place, Trip, TripPlace, ItineraryRoute
 
 
 class TripSerializer(serializers.ModelSerializer):
@@ -142,3 +142,8 @@ class ItineraryReorderSerializer(serializers.Serializer):
             )
 
         return value
+
+class ItineraryRouteUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ItineraryRoute
+        fields = ["transport_mode"]
