@@ -475,3 +475,109 @@ class ItineraryReorderAPITest(APITestCase):
             fixed_item.end_time.strftime("%H:%M"),
             "13:00",
         )
+
+class ItineraryRouteSyncAPITest(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="route-sync@example.com",
+            password="testpassword123",
+        )
+        self.client.force_authenticate(user=self.user)
+
+        self.trip = create_trip(
+            user=self.user,
+            validated_data={
+                "title": "제주 여행",
+                "start_date": date(2027, 1, 10),
+                "end_date": date(2027, 1, 12),
+                "default_transport_mode": "driving",
+            },
+        )
+        self.day = self.trip.days.get(day_number=1)
+
+        self.items = []
+
+        for order, name in enumerate(
+            ["카페", "식당", "해변"], start=1
+        ):
+            place = Place.objects.create(name=name)
+            trip_place = TripPlace.objects.create(
+                trip=self.trip,
+                place=place,
+            )
+            item = ItineraryItem.objects.create(
+                day=self.day,
+                trip_place=trip_place,
+                order=order,
+            )
+            self.items.append(item)
+
+        self.url = reverse(
+            "itinerary-route-sync",
+            kwargs={
+                "trip_id": self.trip.id,
+                "day_id": self.day.id,
+            },
+        )
+
+    def test_new_routes_use_trip_default_transport(self):
+        response = self.client.post(self.url, format="json")
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        routes = list(
+            ItineraryRoute.objects.order_by(
+                "from_item__order"
+            )
+        )
+
+        self.assertEqual(len(routes), 2)
+
+        for route in routes:
+            self.assertEqual(
+                route.transport_mode,
+                "driving",
+            )
+
+    def test_existing_transport_mode_is_preserved(self):
+        self.client.post(self.url, format="json")
+
+        route = ItineraryRoute.objects.get(
+            from_item=self.items[0],
+            to_item=self.items[1],
+        )
+
+        route.transport_mode = "walking"
+        route.save(update_fields=["transport_mode"])
+
+        self.client.post(self.url, format="json")
+
+        route.refresh_from_db()
+
+        self.assertEqual(
+            route.transport_mode,
+            "walking",
+        )
+
+    def test_obsolete_routes_are_removed(self):
+        self.client.post(self.url, format="json")
+
+        # 마지막 장소를 삭제하면 두 번째 경로는 불필요해짐
+        self.items[2].delete()
+
+        self.client.post(self.url, format="json")
+
+        routes = list(ItineraryRoute.objects.all())
+
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(
+            routes[0].from_item_id,
+            self.items[0].id,
+        )
+        self.assertEqual(
+            routes[0].to_item_id,
+            self.items[1].id,
+        )

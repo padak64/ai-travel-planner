@@ -62,15 +62,19 @@ def sync_itinerary_routes(day: TripDay):
     items = list(
         ItineraryItem.objects
         .filter(day=day)
+        .select_related("trip_place")
         .order_by("order")
     )
 
-    # 일정 변경 시 기존 이동 경로를 무효화
-    ItineraryRoute.objects.filter(
-        from_item__day=day,
-    ).delete()
+    existing_routes = {
+        (route.from_item_id, route.to_item_id): route
+        for route in ItineraryRoute.objects.filter(
+            from_item__day=day
+        )
+    }
 
-    routes = []
+    valid_pairs = set()
+    routes_to_create = []
 
     for from_item, to_item in zip(items, items[1:]):
         if from_item.id == to_item.id:
@@ -84,28 +88,48 @@ def sync_itinerary_routes(day: TripDay):
             )
 
         if (
-            from_item.trip_place.trip_id
-            != day.trip_id
-            or to_item.trip_place.trip_id
-            != day.trip_id
+            from_item.trip_place.trip_id != day.trip_id
+            or to_item.trip_place.trip_id != day.trip_id
         ):
             raise ValidationError(
                 "다른 여행의 장소가 포함되어 있습니다."
             )
 
-        routes.append(
+        pair = (from_item.id, to_item.id)
+        valid_pairs.add(pair)
+
+        # 이미 존재하는 이동 구간은 그대로 유지
+        if pair in existing_routes:
+            continue
+
+        # 새로운 이동 구간은 여행 기본 이동수단 적용
+        routes_to_create.append(
             ItineraryRoute(
                 from_item=from_item,
                 to_item=to_item,
-                transport_mode=(
-                    ItineraryRoute.TransportMode.WALKING
-                ),
+                transport_mode=day.trip.default_transport_mode,
             )
         )
 
-    ItineraryRoute.objects.bulk_create(routes)
+    # 더 이상 연결되지 않는 구간만 삭제
+    obsolete_route_ids = [
+        route.id
+        for pair, route in existing_routes.items()
+        if pair not in valid_pairs
+    ]
 
-    return routes
+    if obsolete_route_ids:
+        ItineraryRoute.objects.filter(
+            id__in=obsolete_route_ids
+        ).delete()
+
+    ItineraryRoute.objects.bulk_create(routes_to_create)
+
+    return list(
+        ItineraryRoute.objects
+        .filter(from_item__day=day)
+        .order_by("from_item__order")
+    )
 
 @transaction.atomic
 def reorder_itinerary_items(day: TripDay, item_ids: list):
