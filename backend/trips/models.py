@@ -6,6 +6,18 @@ from django.contrib.gis.db import models
 
 # 여행 기본 정보
 class Trip(models.Model):
+    class TransportMode(models.TextChoices):
+        WALKING = "walking", "도보"
+        TRANSIT = "transit", "대중교통"
+        DRIVING = "driving", "자동차"
+        CYCLING = "cycling", "자전거"
+
+    default_transport_mode = models.CharField(
+        max_length=10,
+        choices=TransportMode.choices,
+        default=TransportMode.TRANSIT,
+    )
+
     id = models.UUIDField(
         primary_key=True,
         default=uuid.uuid4,

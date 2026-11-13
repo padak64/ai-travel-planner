@@ -12,6 +12,7 @@ class TripSerializer(serializers.ModelSerializer):
             "start_date",
             "end_date",
             "timezone",
+            "default_transport_mode",
             "created_at",
             "updated_at",
         ]

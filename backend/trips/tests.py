@@ -105,6 +105,52 @@ class TripAPITest(APITestCase):
             3,
         )
 
+    def test_create_trip_with_transport_mode(self):
+        url = reverse("trip-list")
+
+        response = self.client.post(
+            url,
+            {
+                "title": "제주 렌터카 여행",
+                "start_date": "2027-01-10",
+                "end_date": "2027-01-12",
+                "default_transport_mode": "driving",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+
+        trip = Trip.objects.get(id=response.data["id"])
+
+        self.assertEqual(
+            trip.default_transport_mode,
+            Trip.TransportMode.DRIVING,
+        )
+
+
+    def test_invalid_transport_mode_is_rejected(self):
+        url = reverse("trip-list")
+
+        response = self.client.post(
+            url,
+            {
+                "title": "제주 여행",
+                "start_date": "2027-01-10",
+                "end_date": "2027-01-12",
+                "default_transport_mode": "airplane",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
 class ItineraryItemAPITest(APITestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(
