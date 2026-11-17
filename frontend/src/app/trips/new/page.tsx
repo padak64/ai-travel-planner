@@ -23,6 +23,28 @@ export default function NewTripPage() {
   const [error, setError] = useState("");
   const [destinationError, setDestinationError] = useState("");
 
+  const [title, setTitle] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+
+  const isDateRangeValid =
+    Boolean(startDate && endDate) && startDate <= endDate;
+
+  const tripDays = isDateRangeValid
+    ? Math.round(
+        (Date.parse(`${endDate}T00:00:00Z`) -
+          Date.parse(`${startDate}T00:00:00Z`)) /
+          (1000 * 60 * 60 * 24),
+      ) + 1
+    : 0;
+
+  const tripNights = Math.max(0, tripDays - 1);
+
+  const canProceed =
+    title.trim().length > 0 &&
+    isDateRangeValid &&
+    selectedDestinations.length > 0;
+
   useEffect(() => {
     async function loadCountries() {
       try {
@@ -99,97 +121,188 @@ export default function NewTripPage() {
   }
 
   return (
-    <main className="mx-auto max-w-2xl p-8">
-      <h1 className="mb-2 text-3xl font-bold">새 여행 만들기</h1>
-      <p className="mb-8 text-gray-500">가고 싶은 여행지를 선택해 주세요.</p>
-
-      <label htmlFor="country" className="mb-2 block font-semibold">
-        국가 선택
-      </label>
-
-      {countriesLoading ? (
-        <p>국가 목록을 불러오는 중...</p>
-      ) : error ? (
-        <p role="alert" className="text-red-500">
-          {error}
+    <main className="mx-auto max-w-2xl px-6 py-10 sm:px-8">
+      <header className="mb-10">
+        <h1 className="mb-2 text-3xl font-bold">새 여행 만들기</h1>
+        <p className="text-gray-500">
+          여행 날짜와 가고 싶은 도시를 선택해 주세요.
         </p>
-      ) : (
-        <select
-          id="country"
-          value={selectedCountry}
-          onChange={(event) => {
-            setSelectedCountry(event.target.value);
-            setSearch("");
-            setDestinations([]);
-          }}
-          className="mb-6 w-full rounded-lg border p-3"
-        >
-          <option value="">국가를 선택하세요</option>
-          {countries.map((country) => (
-            <option key={country.code} value={country.code}>
-              {country.name_ko}
-            </option>
-          ))}
-        </select>
-      )}
+      </header>
 
-      {selectedCountry && (
-        <section className="mb-8">
-          <label className="mb-2 block font-semibold">도시 선택</label>
+      <section className="space-y-6">
+        <h2 className="text-xl font-semibold">여행 기본 정보</h2>
 
-          <DestinationCombobox
-            key={selectedCountry}
-            destinations={destinations}
-            selectedDestinations={selectedDestinations}
-            onSelect={addDestination}
-            onSearchChange={setSearch}
+        {/* 여행 제목 */}
+        <div>
+          <label htmlFor="trip-title" className="mb-2 block font-medium">
+            여행 제목
+          </label>
+          <input
+            id="trip-title"
+            type="text"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="예: 겨울 일본 여행"
+            className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500"
           />
+        </div>
 
-          {destinationsLoading && (
-            <p className="mt-2 text-sm text-gray-500">도시 검색 중...</p>
-          )}
+        {/* 여행 날짜 */}
+        <div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="start-date" className="mb-2 block font-medium">
+                여행 시작일
+              </label>
+              <input
+                id="start-date"
+                type="date"
+                value={startDate}
+                max={endDate || undefined}
+                onChange={(event) => setStartDate(event.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500"
+              />
+            </div>
 
-          {destinationError && (
-            <p role="alert" className="mt-2 text-sm text-red-500">
-              {destinationError}
+            <div>
+              <label htmlFor="end-date" className="mb-2 block font-medium">
+                여행 종료일
+              </label>
+              <input
+                id="end-date"
+                type="date"
+                value={endDate}
+                min={startDate || undefined}
+                onChange={(event) => setEndDate(event.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+
+          {isDateRangeValid && (
+            <p className="mt-3 text-sm text-gray-500">
+              여행 기간: {tripNights}박 {tripDays}일
             </p>
           )}
-        </section>
-      )}
 
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">
-          선택한 여행지 ({selectedDestinations.length})
-        </h2>
+          {startDate && endDate && !isDateRangeValid && (
+            <p role="alert" className="mt-3 text-sm text-red-500">
+              여행 종료일은 시작일보다 빠를 수 없습니다.
+            </p>
+          )}
+        </div>
 
-        {selectedDestinations.length === 0 ? (
-          <p className="text-sm text-gray-500">
-            아직 선택한 여행지가 없습니다.
-          </p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {selectedDestinations.map((destination) => (
-              <div
-                key={destination.id}
-                className="flex items-center gap-2 rounded-full bg-gray-100 px-4 py-2"
-              >
-                <span className="text-sm">
-                  {getCountryName(destination.country_code)} ·{" "}
-                  {destination.name_ko}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => removeDestination(destination.id)}
-                  aria-label={`${destination.name_ko} 삭제`}
-                  className="text-gray-500 hover:text-red-500"
+        {/* 국가 선택 */}
+        <div>
+          <label htmlFor="country" className="mb-2 block font-medium">
+            국가 선택
+          </label>
+
+          {countriesLoading ? (
+            <p className="text-sm text-gray-500">국가 목록을 불러오는 중...</p>
+          ) : error ? (
+            <p role="alert" className="text-sm text-red-500">
+              {error}
+            </p>
+          ) : (
+            <select
+              id="country"
+              value={selectedCountry}
+              onChange={(event) => {
+                setSelectedCountry(event.target.value);
+                setSearch("");
+                setDestinations([]);
+              }}
+              className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 outline-none focus:border-blue-500"
+            >
+              <option value="">국가를 선택하세요</option>
+              {countries.map((country) => (
+                <option key={country.code} value={country.code}>
+                  {country.name_ko}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {/* 도시 선택 */}
+        <div>
+          <label className="mb-2 block font-medium">도시 선택</label>
+
+          {selectedCountry ? (
+            <>
+              <DestinationCombobox
+                key={selectedCountry}
+                destinations={destinations}
+                selectedDestinations={selectedDestinations}
+                onSelect={addDestination}
+                onSearchChange={setSearch}
+              />
+
+              {destinationsLoading && (
+                <p className="mt-2 text-sm text-gray-500">도시 검색 중...</p>
+              )}
+
+              {destinationError && (
+                <p role="alert" className="mt-2 text-sm text-red-500">
+                  {destinationError}
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-gray-400">
+              국가를 먼저 선택해 주세요.
+            </div>
+          )}
+        </div>
+
+        {/* 선택한 여행지 */}
+        <div>
+          <h3 className="mb-3 font-semibold">
+            선택한 여행지 ({selectedDestinations.length})
+          </h3>
+
+          {selectedDestinations.length === 0 ? (
+            <p className="text-sm text-gray-500">
+              아직 선택한 여행지가 없습니다.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {selectedDestinations.map((destination) => (
+                <div
+                  key={destination.id}
+                  className="flex items-center gap-2 rounded-full bg-gray-100 px-4 py-2"
                 >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+                  <span className="text-sm">
+                    {getCountryName(destination.country_code)} ·{" "}
+                    {destination.name_ko}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => removeDestination(destination.id)}
+                    aria-label={`${destination.name_ko} 삭제`}
+                    className="text-gray-500 hover:text-red-500"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
+
+      {/* 하단 버튼 */}
+      <div className="mt-10 flex justify-end border-t border-gray-200 pt-6">
+        <button
+          type="button"
+          disabled={!canProceed}
+          className="rounded-lg bg-blue-600 px-8 py-3 font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          다음 단계
+        </button>
+      </div>
     </main>
   );
 }
