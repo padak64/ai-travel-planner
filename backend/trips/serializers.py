@@ -38,6 +38,14 @@ class DestinationSerializer(serializers.ModelSerializer):
 
 
 class TripSerializer(serializers.ModelSerializer):
+    destination_ids = serializers.PrimaryKeyRelatedField(
+        queryset=Destination.objects.all(),
+        many=True,
+        write_only=True,
+        required=True,
+        allow_empty=False,
+    )
+
     class Meta:
         model = Trip
         fields = [
@@ -47,6 +55,7 @@ class TripSerializer(serializers.ModelSerializer):
             "end_date",
             "timezone",
             "default_transport_mode",
+            "destination_ids",
             "created_at",
             "updated_at",
         ]
@@ -69,6 +78,25 @@ class TripSerializer(serializers.ModelSerializer):
         if start_date and end_date and end_date < start_date:
             raise serializers.ValidationError(
                 {"end_date": "종료일은 시작일보다 빠를 수 없습니다."}
+            )
+
+        if self.instance is None and not attrs.get("destination_ids"):
+            raise serializers.ValidationError(
+                {"destination_ids": "여행지를 하나 이상 선택해 주세요."}
+            )
+
+        if self.instance is not None and "destination_ids" in attrs:
+            raise serializers.ValidationError(
+                {"destination_ids": "여행지 수정은 아직 지원하지 않습니다."}
+            )
+
+        destinations = attrs.get("destination_ids", [])
+
+        destination_ids = [destination.pk for destination in destinations]
+
+        if len(destination_ids) != len(set(destination_ids)):
+            raise serializers.ValidationError(
+                {"destination_ids": "같은 여행지를 중복 선택할 수 없습니다."}
             )
 
         return attrs

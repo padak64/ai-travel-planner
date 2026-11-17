@@ -4,19 +4,19 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
-from .models import Trip, TripDay, ItineraryItem, ItineraryRoute
+from .models import Trip, TripDay, ItineraryItem, ItineraryRoute, TripDestination
 
 
 @transaction.atomic
 def create_trip(*, user, validated_data):
+    destination_ids = validated_data.pop("destination_ids", [])
+
     trip = Trip.objects.create(
         user=user,
         **validated_data,
     )
 
-    total_days = (
-        trip.end_date - trip.start_date
-    ).days + 1
+    total_days = (trip.end_date - trip.start_date).days + 1
 
     trip_days = [
         TripDay(
@@ -29,17 +29,25 @@ def create_trip(*, user, validated_data):
 
     TripDay.objects.bulk_create(trip_days)
 
+    trip_destinations = [
+        TripDestination(
+            trip=trip,
+            destination=destination,
+            order=index,
+        )
+        for index, destination in enumerate(destination_ids)
+    ]
+
+    TripDestination.objects.bulk_create(trip_destinations)
+
     return trip
+
 
 @transaction.atomic
 def sync_trip_days(trip):
-    existing_dates = set(
-        trip.days.values_list("date", flat=True)
-    )
+    existing_dates = set(trip.days.values_list("date", flat=True))
 
-    total_days = (
-        trip.end_date - trip.start_date
-    ).days + 1
+    total_days = (trip.end_date - trip.start_date).days + 1
 
     new_days = []
 
@@ -57,20 +65,18 @@ def sync_trip_days(trip):
 
     TripDay.objects.bulk_create(new_days)
 
+
 @transaction.atomic
 def sync_itinerary_routes(day: TripDay):
     items = list(
-        ItineraryItem.objects
-        .filter(day=day)
+        ItineraryItem.objects.filter(day=day)
         .select_related("trip_place")
         .order_by("order")
     )
 
     existing_routes = {
         (route.from_item_id, route.to_item_id): route
-        for route in ItineraryRoute.objects.filter(
-            from_item__day=day
-        )
+        for route in ItineraryRoute.objects.filter(from_item__day=day)
     }
 
     valid_pairs = set()
@@ -78,22 +84,16 @@ def sync_itinerary_routes(day: TripDay):
 
     for from_item, to_item in zip(items, items[1:]):
         if from_item.id == to_item.id:
-            raise ValidationError(
-                "출발 일정과 도착 일정이 같습니다."
-            )
+            raise ValidationError("출발 일정과 도착 일정이 같습니다.")
 
         if from_item.day_id != to_item.day_id:
-            raise ValidationError(
-                "서로 다른 날짜의 일정입니다."
-            )
+            raise ValidationError("서로 다른 날짜의 일정입니다.")
 
         if (
             from_item.trip_place.trip_id != day.trip_id
             or to_item.trip_place.trip_id != day.trip_id
         ):
-            raise ValidationError(
-                "다른 여행의 장소가 포함되어 있습니다."
-            )
+            raise ValidationError("다른 여행의 장소가 포함되어 있습니다.")
 
         pair = (from_item.id, to_item.id)
         valid_pairs.add(pair)
@@ -113,34 +113,25 @@ def sync_itinerary_routes(day: TripDay):
 
     # 더 이상 연결되지 않는 구간만 삭제
     obsolete_route_ids = [
-        route.id
-        for pair, route in existing_routes.items()
-        if pair not in valid_pairs
+        route.id for pair, route in existing_routes.items() if pair not in valid_pairs
     ]
 
     if obsolete_route_ids:
-        ItineraryRoute.objects.filter(
-            id__in=obsolete_route_ids
-        ).delete()
+        ItineraryRoute.objects.filter(id__in=obsolete_route_ids).delete()
 
     ItineraryRoute.objects.bulk_create(routes_to_create)
 
     return list(
-        ItineraryRoute.objects
-        .filter(from_item__day=day)
-        .order_by("from_item__order")
+        ItineraryRoute.objects.filter(from_item__day=day).order_by("from_item__order")
     )
+
 
 @transaction.atomic
 def reorder_itinerary_items(day: TripDay, item_ids: list):
     # 같은 날짜에 대한 순서 변경 요청을 직렬화
     TripDay.objects.select_for_update().get(pk=day.pk)
 
-    items = list(
-        ItineraryItem.objects
-        .filter(day=day)
-        .order_by("order")
-    )
+    items = list(ItineraryItem.objects.filter(day=day).order_by("order"))
 
     existing_ids = {item.id for item in items}
 
@@ -185,8 +176,4 @@ def reorder_itinerary_items(day: TripDay, item_ids: list):
     # 변경된 방문 순서에 맞춰 이동 구간 동기화
     sync_itinerary_routes(day)
 
-    return list(
-        ItineraryItem.objects
-        .filter(day=day)
-        .order_by("order")
-    )
+    return list(ItineraryItem.objects.filter(day=day).order_by("order"))
