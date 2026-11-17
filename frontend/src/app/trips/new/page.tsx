@@ -1,98 +1,77 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Country, getCountries } from "@/lib/api";
 
 export default function NewTripPage() {
-  const [destination, setDestination] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [countries, setCountries] = useState<Country[]>([]);
+  const [selectedCountry, setSelectedCountry] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!destination.trim() || !startDate || !endDate) {
-      alert("모든 항목을 입력해 주세요.");
-      return;
+  useEffect(() => {
+    async function loadCountries() {
+      try {
+        const data = await getCountries();
+        setCountries(data);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "알 수 없는 오류가 발생했습니다.",
+        );
+      } finally {
+        setLoading(false);
+      }
     }
 
-    if (endDate < startDate) {
-      alert("종료일은 시작일보다 빠를 수 없어요.");
-      return;
-    }
-
-    console.log({
-      destination: destination.trim(),
-      startDate,
-      endDate,
-    });
-
-    alert("여행 정보가 입력되었어요!");
-  }
+    loadCountries();
+  }, []);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-md space-y-6 rounded-2xl bg-white p-8 shadow-sm"
-      >
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">
-            새로운 여행 만들기
-          </h1>
-          <p className="mt-2 text-slate-600">어떤 여행을 계획하고 있나요?</p>
-        </div>
+    <main className="mx-auto max-w-2xl p-8">
+      <h1 className="mb-2 text-3xl font-bold">새 여행 만들기</h1>
 
-        <div>
-          <label htmlFor="destination" className="block text-sm font-medium">
-            여행지
-          </label>
-          <input
-            id="destination"
-            type="text"
-            value={destination}
-            onChange={(event) => setDestination(event.target.value)}
-            placeholder="예: 부산"
-            required
-            className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-          />
-        </div>
+      <p className="mb-8 text-gray-500">가고 싶은 여행지를 선택해 주세요.</p>
 
-        <div>
-          <label htmlFor="startDate" className="block text-sm font-medium">
-            여행 시작일
-          </label>
-          <input
-            id="startDate"
-            type="date"
-            value={startDate}
-            onChange={(event) => setStartDate(event.target.value)}
-            required
-            className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-          />
-        </div>
+      <label htmlFor="country" className="mb-2 block font-semibold">
+        국가 선택
+      </label>
 
-        <div>
-          <label htmlFor="endDate" className="block text-sm font-medium">
-            여행 종료일
-          </label>
-          <input
-            id="endDate"
-            type="date"
-            value={endDate}
-            min={startDate || undefined}
-            onChange={(event) => setEndDate(event.target.value)}
-            required
-            className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-          />
-        </div>
+      {loading && <p>국가 목록을 불러오는 중...</p>}
 
-        <button
-          type="submit"
-          className="w-full rounded-lg bg-blue-600 p-3 font-semibold text-white hover:bg-blue-700"
+      {error && (
+        <p role="alert" className="text-red-500">
+          {error}
+        </p>
+      )}
+
+      {!loading && !error && (
+        <select
+          id="country"
+          value={selectedCountry}
+          onChange={(event) => setSelectedCountry(event.target.value)}
+          className="w-full rounded-lg border p-3"
         >
-          여행 만들기
-        </button>
-      </form>
+          <option value="">국가를 선택하세요</option>
+
+          {countries.map((country) => (
+            <option key={country.code} value={country.code}>
+              {country.name_ko}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {selectedCountry && (
+        <p className="mt-4 text-sm text-gray-600">
+          선택한 국가:{" "}
+          {
+            countries.find((country) => country.code === selectedCountry)
+              ?.name_ko
+          }
+        </p>
+      )}
     </main>
   );
 }
