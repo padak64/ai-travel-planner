@@ -7,6 +7,7 @@ import {
   type Country,
   type Destination,
 } from "@/lib/api";
+import DestinationCombobox from "@/components/DestinationCombobox";
 
 export default function NewTripPage() {
   const [countries, setCountries] = useState<Country[]>([]);
@@ -26,7 +27,10 @@ export default function NewTripPage() {
     async function loadCountries() {
       try {
         const data = await getCountries();
-        setCountries(data);
+        const sortedCountries = [...data].sort((a, b) =>
+          a.name_ko.localeCompare(b.name_ko, "ko-KR"),
+        );
+        setCountries(sortedCountries);
       } catch (err) {
         setError(err instanceof Error ? err.message : "국가 목록 조회 실패");
       } finally {
@@ -49,8 +53,12 @@ export default function NewTripPage() {
       try {
         const data = await getDestinations(selectedCountry, search);
 
+        const sortedDestinations = [...data].sort((a, b) =>
+          a.name_ko.localeCompare(b.name_ko, "ko-KR"),
+        );
+
         if (!cancelled) {
-          setDestinations(data);
+          setDestinations(sortedDestinations);
         }
       } catch (err) {
         if (!cancelled) {
@@ -127,58 +135,24 @@ export default function NewTripPage() {
 
       {selectedCountry && (
         <section className="mb-8">
-          <label htmlFor="city-search" className="mb-2 block font-semibold">
-            도시 검색
-          </label>
+          <label className="mb-2 block font-semibold">도시 선택</label>
 
-          <input
-            id="city-search"
-            type="text"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="도시 이름을 입력하세요"
-            className="mb-3 w-full rounded-lg border p-3"
+          <DestinationCombobox
+            key={selectedCountry}
+            destinations={destinations}
+            selectedDestinations={selectedDestinations}
+            onSelect={addDestination}
+            onSearchChange={setSearch}
           />
 
           {destinationsLoading && (
-            <p className="text-sm text-gray-500">도시 검색 중...</p>
+            <p className="mt-2 text-sm text-gray-500">도시 검색 중...</p>
           )}
 
           {destinationError && (
-            <p role="alert" className="text-sm text-red-500">
+            <p role="alert" className="mt-2 text-sm text-red-500">
               {destinationError}
             </p>
-          )}
-
-          {!destinationsLoading && !destinationError && (
-            <div className="max-h-60 overflow-y-auto rounded-lg border">
-              {destinations.length === 0 ? (
-                <p className="p-4 text-sm text-gray-500">
-                  검색 결과가 없습니다.
-                </p>
-              ) : (
-                destinations.map((destination) => {
-                  const isSelected = selectedDestinations.some(
-                    (item) => item.id === destination.id,
-                  );
-
-                  return (
-                    <button
-                      key={destination.id}
-                      type="button"
-                      disabled={isSelected}
-                      onClick={() => addDestination(destination)}
-                      className="flex w-full items-center justify-between border-b p-3 text-left last:border-b-0 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <span>{destination.name_ko}</span>
-                      <span className="text-sm">
-                        {isSelected ? "선택됨" : "+ 추가"}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
           )}
         </section>
       )}
