@@ -3,6 +3,8 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
+from django.test import TestCase
+from django.core.management import call_command
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -14,6 +16,9 @@ from trips.models import (
     TripPlace,
     ItineraryItem,
     ItineraryRoute,
+    Country,
+    Destination,
+    TripDestination,
 )
 from .services import create_trip, sync_itinerary_routes
 
@@ -37,9 +42,7 @@ class TripAPITest(APITestCase):
         )
 
     def test_sync_trip_creates_new_day(self):
-        original_day_ids = list(
-            self.trip.days.values_list("id", flat=True)
-        )
+        original_day_ids = list(self.trip.days.values_list("id", flat=True))
 
         url = reverse(
             "trip-detail",
@@ -70,10 +73,9 @@ class TripAPITest(APITestCase):
         )
 
         self.assertEqual(
-            list(
-                self.trip.days.order_by("day_number")
-                .values_list("id", flat=True)
-            )[:3],
+            list(self.trip.days.order_by("day_number").values_list("id", flat=True))[
+                :3
+            ],
             original_day_ids,
         )
 
@@ -132,7 +134,6 @@ class TripAPITest(APITestCase):
             Trip.TransportMode.DRIVING,
         )
 
-
     def test_invalid_transport_mode_is_rejected(self):
         url = reverse("trip-list")
 
@@ -151,6 +152,7 @@ class TripAPITest(APITestCase):
             response.status_code,
             status.HTTP_400_BAD_REQUEST,
         )
+
 
 class ItineraryItemAPITest(APITestCase):
     def setUp(self):
@@ -260,6 +262,7 @@ class ItineraryItemAPITest(APITestCase):
             response.status_code,
             status.HTTP_400_BAD_REQUEST,
         )
+
 
 class ItineraryReorderAPITest(APITestCase):
     def setUp(self):
@@ -382,11 +385,7 @@ class ItineraryReorderAPITest(APITestCase):
 
         response = self.client.post(
             self.url,
-            {
-                "item_ids": [
-                    str(item.id) for item in self.items
-                ]
-            },
+            {"item_ids": [str(item.id) for item in self.items]},
             format="json",
         )
 
@@ -405,9 +404,7 @@ class ItineraryReorderAPITest(APITestCase):
             first_item.end_time.strftime("%H:%M"),
             "11:00",
         )
-        self.assertTrue(
-            ItineraryRoute.objects.filter(pk=route.pk).exists()
-        )
+        self.assertTrue(ItineraryRoute.objects.filter(pk=route.pk).exists())
 
     def test_reorder_clears_auto_times_but_preserves_fixed_times(self):
         auto_item = self.items[0]
@@ -532,6 +529,7 @@ class ItineraryReorderAPITest(APITestCase):
             ).exists()
         )
 
+
 class ItineraryRouteSyncAPITest(APITestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -553,9 +551,7 @@ class ItineraryRouteSyncAPITest(APITestCase):
 
         self.items = []
 
-        for order, name in enumerate(
-            ["카페", "식당", "해변"], start=1
-        ):
+        for order, name in enumerate(["카페", "식당", "해변"], start=1):
             place = Place.objects.create(name=name)
             trip_place = TripPlace.objects.create(
                 trip=self.trip,
@@ -584,11 +580,7 @@ class ItineraryRouteSyncAPITest(APITestCase):
             status.HTTP_200_OK,
         )
 
-        routes = list(
-            ItineraryRoute.objects.order_by(
-                "from_item__order"
-            )
-        )
+        routes = list(ItineraryRoute.objects.order_by("from_item__order"))
 
         self.assertEqual(len(routes), 2)
 
@@ -637,6 +629,7 @@ class ItineraryRouteSyncAPITest(APITestCase):
             routes[0].to_item_id,
             self.items[1].id,
         )
+
 
 class ItineraryRouteTransportAPITest(APITestCase):
     def setUp(self):
@@ -758,3 +751,202 @@ class ItineraryRouteTransportAPITest(APITestCase):
         self.assertIsNone(self.route.distance_meters)
         self.assertEqual(self.route.provider, "")
         self.assertIsNone(self.route.fetched_at)
+
+
+class TripDestinationModelTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="test@example.com",
+            password="testpassword123",
+        )
+
+        self.trip = Trip.objects.create(
+            user=self.user,
+            title="아시아 여행",
+            start_date=date(2026, 12, 20),
+            end_date=date(2026, 12, 22),
+        )
+
+        self.korea = Country.objects.create(
+            code="KR",
+            name_ko="대한민국",
+            name_en="South Korea",
+        )
+        self.japan = Country.objects.create(
+            code="JP",
+            name_ko="일본",
+            name_en="Japan",
+        )
+
+        self.busan = Destination.objects.create(
+            country=self.korea,
+            name_ko="부산",
+            name_en="Busan",
+            is_featured=True,
+        )
+        self.tokyo = Destination.objects.create(
+            country=self.japan,
+            name_ko="도쿄",
+            name_en="Tokyo",
+        )
+
+    def test_filter_destinations_by_country(self):
+        """국가별 도시 조회"""
+
+        results = Destination.objects.filter(country=self.korea)
+
+        self.assertEqual(results.count(), 1)
+        self.assertEqual(results.first(), self.busan)
+
+    def test_filter_featured_destinations(self):
+        """인기 여행지 조회"""
+
+        results = Destination.objects.filter(is_featured=True)
+
+        self.assertEqual(list(results), [self.busan])
+
+    def test_trip_can_have_multiple_destinations(self):
+        """하나의 여행에 여러 국가의 도시 추가"""
+
+        TripDestination.objects.create(
+            trip=self.trip,
+            destination=self.busan,
+            order=0,
+        )
+        TripDestination.objects.create(
+            trip=self.trip,
+            destination=self.tokyo,
+            order=1,
+        )
+
+        results = list(self.trip.destinations.select_related("destination__country"))
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(
+            results[0].destination.name_ko,
+            "부산",
+        )
+        self.assertEqual(
+            results[1].destination.country.code,
+            "JP",
+        )
+
+    def test_destination_order(self):
+        """선택한 여행지의 표시 순서 확인"""
+
+        TripDestination.objects.create(
+            trip=self.trip,
+            destination=self.tokyo,
+            order=1,
+        )
+        TripDestination.objects.create(
+            trip=self.trip,
+            destination=self.busan,
+            order=0,
+        )
+
+        results = list(self.trip.destinations.all())
+
+        self.assertEqual(
+            [item.destination for item in results],
+            [self.busan, self.tokyo],
+        )
+
+
+from rest_framework.test import APITestCase
+
+
+class DestinationAPITests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="test@example.com",
+            password="testpassword123",
+        )
+
+        # self.client.force_authenticate(user=self.user)
+
+        self.korea = Country.objects.create(
+            code="KR",
+            name_ko="대한민국",
+            name_en="South Korea",
+        )
+        self.japan = Country.objects.create(
+            code="JP",
+            name_ko="일본",
+            name_en="Japan",
+        )
+
+        self.busan = Destination.objects.create(
+            country=self.korea,
+            name_ko="부산",
+            is_featured=True,
+        )
+        self.tokyo = Destination.objects.create(
+            country=self.japan,
+            name_ko="도쿄",
+        )
+
+    def test_country_list(self):
+        response = self.client.get("/api/trips/countries/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 2)
+
+    def test_filter_destinations_by_country(self):
+        response = self.client.get(
+            "/api/trips/destinations/",
+            {"country": "JP"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["name_ko"], "도쿄")
+
+    def test_search_destinations(self):
+        response = self.client.get(
+            "/api/trips/destinations/",
+            {"country": "KR", "search": "부"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["name_ko"], "부산")
+
+    def test_featured_destinations(self):
+        response = self.client.get("/api/trips/destinations/featured/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["name_ko"], "부산")
+
+    # def test_unauthenticated_user_cannot_access_destinations(self):
+    #     self.client.force_authenticate(user=None)
+    #     response = self.client.get("/api/trips/destinations/")
+    #     self.assertIn(response.status_code, [401, 403])
+
+    def test_unauthenticated_user_can_access_destinations(self):
+        response = self.client.get("/api/trips/destinations/")
+        self.assertEqual(response.status_code, 200)
+
+
+class SeedDestinationsCommandTests(TestCase):
+    def test_seed_creates_countries_and_destinations(self):
+        call_command("seed_destinations", verbosity=0)
+
+        self.assertEqual(Country.objects.count(), 2)
+        self.assertEqual(Destination.objects.count(), 8)
+
+        self.assertTrue(
+            Destination.objects.filter(
+                country_id="JP",
+                name_ko="도쿄",
+                is_featured=True,
+            ).exists()
+        )
+
+    def test_seed_does_not_create_duplicates(self):
+        call_command("seed_destinations", verbosity=0)
+        call_command("seed_destinations", verbosity=0)
+
+        self.assertEqual(Country.objects.count(), 2)
+        self.assertEqual(Destination.objects.count(), 8)

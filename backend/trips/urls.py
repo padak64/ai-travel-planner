@@ -6,33 +6,48 @@ from .views import (
     TripPlaceViewSet,
     TripViewSet,
     ItineraryRouteViewSet,
+    CountryViewSet,
+    DestinationViewSet,
 )
 
 
 router = DefaultRouter()
+router.register("countries", CountryViewSet, basename="country")
+router.register("destinations", DestinationViewSet, basename="destination")
 router.register("", TripViewSet, basename="trip")
 
-trip_place_list = TripPlaceViewSet.as_view({
-    "get": "list",
-    "post": "create",
-})
 
-itinerary_item_list = ItineraryItemViewSet.as_view({
-    "get": "list",
-    "post": "create",
-})
+trip_place_list = TripPlaceViewSet.as_view(
+    {
+        "get": "list",
+        "post": "create",
+    }
+)
 
-itinerary_item_reorder = ItineraryItemViewSet.as_view({
-    "post": "reorder",
-})
+itinerary_item_list = ItineraryItemViewSet.as_view(
+    {
+        "get": "list",
+        "post": "create",
+    }
+)
 
-itinerary_route_sync = ItineraryRouteViewSet.as_view({
-    "post": "sync",
-})
+itinerary_item_reorder = ItineraryItemViewSet.as_view(
+    {
+        "post": "reorder",
+    }
+)
 
-itinerary_route_transport = ItineraryRouteViewSet.as_view({
-    "patch": "transport",
-})
+itinerary_route_sync = ItineraryRouteViewSet.as_view(
+    {
+        "post": "sync",
+    }
+)
+
+itinerary_route_transport = ItineraryRouteViewSet.as_view(
+    {
+        "patch": "transport",
+    }
+)
 
 urlpatterns = [
     path(

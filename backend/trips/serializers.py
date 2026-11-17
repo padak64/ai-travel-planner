@@ -1,6 +1,40 @@
 from rest_framework import serializers
 
-from .models import ItineraryItem, Place, Trip, TripPlace, ItineraryRoute
+from .models import (
+    ItineraryItem,
+    Place,
+    Trip,
+    TripPlace,
+    ItineraryRoute,
+    Country,
+    Destination,
+)
+
+
+class CountrySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Country
+        fields = ["code", "name_ko", "name_en"]
+
+
+class DestinationSerializer(serializers.ModelSerializer):
+    country_code = serializers.CharField(
+        source="country_id",
+        read_only=True,
+    )
+
+    class Meta:
+        model = Destination
+        fields = [
+            "id",
+            "country_code",
+            "name_ko",
+            "name_en",
+            "region_name",
+            "latitude",
+            "longitude",
+            "is_featured",
+        ]
 
 
 class TripSerializer(serializers.ModelSerializer):
@@ -39,6 +73,7 @@ class TripSerializer(serializers.ModelSerializer):
 
         return attrs
 
+
 class TripPlaceSerializer(serializers.ModelSerializer):
     place = serializers.PrimaryKeyRelatedField(
         queryset=Place.objects.all(),
@@ -61,6 +96,7 @@ class TripPlaceSerializer(serializers.ModelSerializer):
             "id",
             "created_at",
         ]
+
 
 class ItineraryItemSerializer(serializers.ModelSerializer):
     trip_place = serializers.PrimaryKeyRelatedField(
@@ -106,28 +142,26 @@ class ItineraryItemSerializer(serializers.ModelSerializer):
         )
 
         if duration_minutes is not None and duration_minutes <= 0:
-            raise serializers.ValidationError({
-                "duration_minutes": "체류시간은 1분 이상이어야 합니다."
-            })
+            raise serializers.ValidationError(
+                {"duration_minutes": "체류시간은 1분 이상이어야 합니다."}
+            )
 
         if time_mode in ("fixed", "preferred") and start_time is None:
-            raise serializers.ValidationError({
-                "start_time": "고정 또는 선호 시간에는 시작 시간이 필요합니다."
-            })
+            raise serializers.ValidationError(
+                {"start_time": "고정 또는 선호 시간에는 시작 시간이 필요합니다."}
+            )
 
-        if (
-            start_time is not None
-            and end_time is not None
-            and end_time <= start_time
-        ):
-            raise serializers.ValidationError({
-                "end_time": "종료 시간은 시작 시간보다 늦어야 합니다."
-            })
+        if start_time is not None and end_time is not None and end_time <= start_time:
+            raise serializers.ValidationError(
+                {"end_time": "종료 시간은 시작 시간보다 늦어야 합니다."}
+            )
 
         return attrs
 
+
 class ItineraryRouteSyncSerializer(serializers.Serializer):
     pass
+
 
 class ItineraryReorderSerializer(serializers.Serializer):
     item_ids = serializers.ListField(
@@ -137,11 +171,10 @@ class ItineraryReorderSerializer(serializers.Serializer):
 
     def validate_item_ids(self, value):
         if len(value) != len(set(value)):
-            raise serializers.ValidationError(
-                "중복된 방문 일정 ID가 있습니다."
-            )
+            raise serializers.ValidationError("중복된 방문 일정 ID가 있습니다.")
 
         return value
+
 
 class ItineraryRouteUpdateSerializer(serializers.ModelSerializer):
     class Meta:

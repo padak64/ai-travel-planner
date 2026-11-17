@@ -4,6 +4,74 @@ from django.conf import settings
 from django.contrib.gis.db import models
 
 
+# 국가 마스터 데이터
+class Country(models.Model):
+    code = models.CharField(
+        max_length=2,
+        primary_key=True,
+    )
+
+    name_ko = models.CharField(
+        max_length=100,
+    )
+
+    name_en = models.CharField(
+        max_length=100,
+    )
+
+    class Meta:
+        ordering = ["name_ko"]
+
+    def __str__(self):
+        return self.name_ko
+
+
+# 선택 가능한 여행지 마스터 데이터
+class Destination(models.Model):
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    country = models.ForeignKey(
+        Country,
+        on_delete=models.PROTECT,
+        related_name="destinations",
+    )
+
+    name_ko = models.CharField(max_length=100)
+    name_en = models.CharField(max_length=100, blank=True)
+
+    region_name = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+    )
+
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+    )
+
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+    )
+
+    is_featured = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["name_ko"]
+
+    def __str__(self):
+        return f"{self.country.name_ko} - {self.name_ko}"
+
+
 # 여행 기본 정보
 class Trip(models.Model):
     class TransportMode(models.TextChoices):
@@ -48,6 +116,36 @@ class Trip(models.Model):
     def __str__(self):
         return self.title
 
+
+# 여행에서 선택한 도시 및 지역
+class TripDestination(models.Model):
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    trip = models.ForeignKey(
+        Trip,
+        on_delete=models.CASCADE,
+        related_name="destinations",
+    )
+
+    destination = models.ForeignKey(
+        Destination,
+        on_delete=models.PROTECT,
+        related_name="trip_destinations",
+    )
+
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return f"{self.trip.title} - {self.destination.name_ko}"
+
+
 # 여행 날짜
 class TripDay(models.Model):
     id = models.UUIDField(
@@ -80,6 +178,7 @@ class TripDay(models.Model):
 
     def __str__(self):
         return f"{self.trip.title} - Day {self.day_number}"
+
 
 # 실제 장소
 class Place(models.Model):
@@ -120,6 +219,7 @@ class Place(models.Model):
     def __str__(self):
         return self.name
 
+
 # 사용자가 선택한 장소
 class TripPlace(models.Model):
     id = models.UUIDField(
@@ -153,6 +253,7 @@ class TripPlace(models.Model):
     def __str__(self):
         return f"{self.trip.title} - {self.place.name}"
 
+
 # 날짜별 방문 일정
 class ItineraryItem(models.Model):
     class TimeMode(models.TextChoices):
@@ -169,7 +270,7 @@ class ItineraryItem(models.Model):
         null=True,
         blank=True,
     )
-    
+
     time_mode = models.CharField(
         max_length=10,
         choices=TimeMode.choices,
@@ -213,10 +314,8 @@ class ItineraryItem(models.Model):
         ]
 
     def __str__(self):
-        return (
-            f"Day {self.day.day_number} - "
-            f"{self.trip_place.place.name}"
-        )
+        return f"Day {self.day.day_number} - {self.trip_place.place.name}"
+
 
 # 여행별 취향
 class TripPreference(models.Model):
@@ -249,6 +348,7 @@ class TripPreference(models.Model):
 
     def __str__(self):
         return f"{self.trip.title} - 여행 취향"
+
 
 # 항공, 기차 등 예약 교통편
 class TripTransport(models.Model):
@@ -291,18 +391,14 @@ class TripTransport(models.Model):
         ordering = ["departure_at"]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(
-                    arrival_at__gt=models.F("departure_at")
-                ),
+                condition=models.Q(arrival_at__gt=models.F("departure_at")),
                 name="transport_arrival_after_departure",
             ),
         ]
 
     def __str__(self):
-        return (
-            f"{self.departure_place} → "
-            f"{self.arrival_place}"
-        )
+        return f"{self.departure_place} → {self.arrival_place}"
+
 
 # 숙소
 class TripAccommodation(models.Model):
@@ -351,6 +447,7 @@ class TripAccommodation(models.Model):
 
     def __str__(self):
         return self.name or f"{self.trip.title} 숙소"
+
 
 # 방문 장소 간 이동 경로
 class ItineraryRoute(models.Model):
@@ -412,8 +509,4 @@ class ItineraryRoute(models.Model):
         ]
 
     def __str__(self):
-        return (
-            f"{self.from_item} → "
-            f"{self.to_item}"
-        )
-
+        return f"{self.from_item} → {self.to_item}"

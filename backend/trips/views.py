@@ -1,12 +1,20 @@
 from rest_framework import viewsets, mixins, status, viewsets
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.exceptions import ValidationError
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db import transaction, IntegrityError
 from django.shortcuts import get_object_or_404
 
-from .models import ItineraryItem, Trip, TripDay, TripPlace, ItineraryRoute
+from .models import (
+    ItineraryItem,
+    Trip,
+    TripDay,
+    TripPlace,
+    ItineraryRoute,
+    Country,
+    Destination,
+)
 from .serializers import (
     ItineraryItemSerializer,
     TripPlaceSerializer,
@@ -14,8 +22,47 @@ from .serializers import (
     ItineraryRouteSyncSerializer,
     ItineraryReorderSerializer,
     ItineraryRouteUpdateSerializer,
+    CountrySerializer,
+    DestinationSerializer,
 )
-from .services import create_trip, sync_trip_days, sync_itinerary_routes, reorder_itinerary_items
+from .services import (
+    create_trip,
+    sync_trip_days,
+    sync_itinerary_routes,
+    reorder_itinerary_items,
+)
+
+
+class CountryViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Country.objects.all()
+    serializer_class = CountrySerializer
+    permission_classes = [AllowAny]
+    lookup_field = "code"
+
+
+class DestinationViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = DestinationSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        queryset = Destination.objects.select_related("country")
+
+        country = self.request.query_params.get("country")
+        search = self.request.query_params.get("search")
+
+        if country:
+            queryset = queryset.filter(country_id=country.upper())
+
+        if search:
+            queryset = queryset.filter(name_ko__icontains=search)
+
+        return queryset
+
+    @action(detail=False, methods=["get"])
+    def featured(self, request):
+        queryset = self.get_queryset().filter(is_featured=True)
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
 
 
 class TripViewSet(viewsets.ModelViewSet):
@@ -23,9 +70,7 @@ class TripViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Trip.objects.filter(
-            user=self.request.user
-        )
+        return Trip.objects.filter(user=self.request.user)
 
     def perform_create(self, serializer):
         trip = create_trip(
@@ -41,27 +86,24 @@ class TripViewSet(viewsets.ModelViewSet):
         old_start_date = trip.start_date
         old_end_date = trip.end_date
 
-        new_start_date = serializer.validated_data.get(
-            "start_date", old_start_date
-        )
-        new_end_date = serializer.validated_data.get(
-            "end_date", old_end_date
-        )
+        new_start_date = serializer.validated_data.get("start_date", old_start_date)
+        new_end_date = serializer.validated_data.get("end_date", old_end_date)
 
         if new_start_date != old_start_date:
-            raise ValidationError({
-                "start_date": "시작일 변경은 아직 지원하지 않습니다."
-            })
+            raise ValidationError(
+                {"start_date": "시작일 변경은 아직 지원하지 않습니다."}
+            )
 
         if new_end_date < old_end_date:
-            raise ValidationError({
-                "end_date": "여행 기간 단축은 아직 지원하지 않습니다."
-            })
+            raise ValidationError(
+                {"end_date": "여행 기간 단축은 아직 지원하지 않습니다."}
+            )
 
         serializer.save()
 
         if new_end_date > old_end_date:
             sync_trip_days(trip)
+
 
 class TripPlaceViewSet(
     mixins.ListModelMixin,
@@ -93,11 +135,10 @@ class TripPlaceViewSet(
             trip=trip,
             place=place,
         ).exists():
-            raise ValidationError({
-                "place": "이미 여행에 추가한 장소입니다."
-            })
+            raise ValidationError({"place": "이미 여행에 추가한 장소입니다."})
 
         serializer.save(trip=trip)
+
 
 class ItineraryItemViewSet(
     mixins.ListModelMixin,
@@ -119,8 +160,7 @@ class ItineraryItemViewSet(
         day = self.get_day()
 
         return (
-            ItineraryItem.objects
-            .filter(day=day)
+            ItineraryItem.objects.filter(day=day)
             .select_related("trip_place__place")
             .order_by("order")
         )
@@ -131,17 +171,13 @@ class ItineraryItemViewSet(
         order = serializer.validated_data["order"]
 
         if trip_place.trip_id != day.trip_id:
-            raise ValidationError({
-                "trip_place": "다른 여행에서 선택한 장소입니다."
-            })
+            raise ValidationError({"trip_place": "다른 여행에서 선택한 장소입니다."})
 
         if ItineraryItem.objects.filter(
             day=day,
             order=order,
         ).exists():
-            raise ValidationError({
-                "order": "이미 사용 중인 방문 순서입니다."
-            })
+            raise ValidationError({"order": "이미 사용 중인 방문 순서입니다."})
 
         serializer.save(day=day)
 
@@ -149,9 +185,7 @@ class ItineraryItemViewSet(
     def reorder(self, request, *args, **kwargs):
         day = self.get_day()
 
-        serializer = ItineraryReorderSerializer(
-            data=request.data
-        )
+        serializer = ItineraryReorderSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         items = reorder_itinerary_items(
@@ -159,13 +193,16 @@ class ItineraryItemViewSet(
             item_ids=serializer.validated_data["item_ids"],
         )
 
-        return Response({
-            "message": "방문 순서가 변경되었습니다.",
-            "items": ItineraryItemSerializer(
-                items,
-                many=True,
-            ).data,
-        })
+        return Response(
+            {
+                "message": "방문 순서가 변경되었습니다.",
+                "items": ItineraryItemSerializer(
+                    items,
+                    many=True,
+                ).data,
+            }
+        )
+
 
 class ItineraryRouteViewSet(viewsets.GenericViewSet):
     serializer_class = ItineraryRouteSyncSerializer
@@ -192,10 +229,12 @@ class ItineraryRouteViewSet(viewsets.GenericViewSet):
         day = self.get_day()
         routes = sync_itinerary_routes(day)
 
-        return Response({
-            "route_count": len(routes),
-            "message": "이동 구간이 동기화되었습니다.",
-        })
+        return Response(
+            {
+                "route_count": len(routes),
+                "message": "이동 구간이 동기화되었습니다.",
+            }
+        )
 
     @action(detail=True, methods=["patch"])
     def transport(self, request, *args, **kwargs):
@@ -220,14 +259,14 @@ class ItineraryRouteViewSet(viewsets.GenericViewSet):
             route.provider = ""
             route.fetched_at = None
 
-            route.save(update_fields=[
-                "transport_mode",
-                "duration_minutes",
-                "distance_meters",
-                "provider",
-                "fetched_at",
-            ])
+            route.save(
+                update_fields=[
+                    "transport_mode",
+                    "duration_minutes",
+                    "distance_meters",
+                    "provider",
+                    "fetched_at",
+                ]
+            )
 
-        return Response(
-            ItineraryRouteUpdateSerializer(route).data
-        )
+        return Response(ItineraryRouteUpdateSerializer(route).data)
