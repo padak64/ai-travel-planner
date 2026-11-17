@@ -30,3 +30,26 @@ export async function getCountries(): Promise<Country[]> {
 
   return response.json();
 }
+
+export async function getDestinations(
+  countryCode: string,
+  search = "",
+): Promise<Destination[]> {
+  const params = new URLSearchParams({
+    country: countryCode,
+  });
+
+  if (search.trim()) {
+    params.set("search", search.trim());
+  }
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/destinations/?${params.toString()}`,
+  );
+
+  if (!response.ok) {
+    throw new Error("도시 목록을 불러오지 못했습니다.");
+  }
+
+  return response.json();
+}
