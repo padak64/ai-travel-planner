@@ -4,12 +4,16 @@ import { useEffect, useState } from "react";
 import {
   getCountries,
   getDestinations,
+  createTrip,
   type Country,
   type Destination,
 } from "@/lib/api";
+import { useRouter } from "next/navigation";
 import DestinationCombobox from "@/components/DestinationCombobox";
 
 export default function NewTripPage() {
+  const router = useRouter();
+
   const [countries, setCountries] = useState<Country[]>([]);
   const [selectedCountry, setSelectedCountry] = useState("");
   const [destinations, setDestinations] = useState<Destination[]>([]);
@@ -44,6 +48,13 @@ export default function NewTripPage() {
     title.trim().length > 0 &&
     isDateRangeValid &&
     selectedDestinations.length > 0;
+
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [savedTrip, setSavedTrip] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   useEffect(() => {
     async function loadCountries() {
@@ -118,6 +129,34 @@ export default function NewTripPage() {
 
   function getCountryName(code: string) {
     return countries.find((country) => country.code === code)?.name_ko ?? code;
+  }
+
+  async function handleCreateTrip() {
+    if (!canProceed || saving || savedTrip) return;
+
+    setSaveError("");
+    setSaving(true);
+
+    try {
+      const trip = await createTrip({
+        title: title.trim(),
+        start_date: startDate,
+        end_date: endDate,
+        destination_ids: selectedDestinations.map(
+          (destination) => destination.id,
+        ),
+      });
+
+      setSavedTrip(trip);
+      
+      router.push(`/trips/${trip.id}/places`);
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : "여행 저장에 실패했어요.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -297,11 +336,16 @@ export default function NewTripPage() {
       <div className="mt-10 flex justify-end border-t border-gray-200 pt-6">
         <button
           type="button"
-          disabled={!canProceed}
+          onClick={handleCreateTrip}
+          disabled={!canProceed || saving || Boolean(savedTrip)}
           className="rounded-lg bg-blue-600 px-8 py-3 font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          다음 단계
+          {saving ? "저장 중…" : "다음 단계"}
         </button>
+        {saveError && <p role="alert">{saveError}</p>}
+        {savedTrip && (
+          <p role="status">‘{savedTrip.title}’ 여행을 저장했어요.</p>
+        )}
       </div>
     </main>
   );

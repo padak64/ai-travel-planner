@@ -38,6 +38,17 @@ class DestinationSerializer(serializers.ModelSerializer):
 
 
 class TripSerializer(serializers.ModelSerializer):
+    destinations = serializers.SerializerMethodField()
+
+    def get_destinations(self, trip):
+        return [
+            {
+                "id": str(item.destination_id),
+                "name_ko": item.destination.name_ko,
+            }
+            for item in trip.destinations.select_related("destination").all()
+        ]
+
     destination_ids = serializers.PrimaryKeyRelatedField(
         queryset=Destination.objects.all(),
         many=True,
@@ -56,6 +67,8 @@ class TripSerializer(serializers.ModelSerializer):
             "timezone",
             "default_transport_mode",
             "destination_ids",
+            "destination_ids",
+            "destinations",
             "created_at",
             "updated_at",
         ]

@@ -1,3 +1,9 @@
+import json
+import os
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
 from rest_framework import viewsets, mixins, status, viewsets
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.exceptions import ValidationError
@@ -14,6 +20,7 @@ from .models import (
     ItineraryRoute,
     Country,
     Destination,
+    TripDestination,
 )
 from .serializers import (
     ItineraryItemSerializer,
@@ -71,6 +78,71 @@ class TripViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Trip.objects.filter(user=self.request.user)
+
+    @action(detail=True, methods=["get"], url_path="place-search")
+    def place_search(self, request, pk=None):
+        trip = self.get_object()
+        query = request.query_params.get("q", "").strip()
+        destination_id = request.query_params.get("destination_id", "")
+
+        if not query:
+            raise ValidationError({"q": "장소 이름을 입력해 주세요."})
+
+        # 여행에 저장된 도시 중에서만 검색할 도시를 고른다.
+        destination = get_object_or_404(
+            TripDestination.objects.select_related("destination"),
+            trip=trip,
+            destination_id=self._parse_destination_id(destination_id),
+        )
+
+        api_key = os.getenv("KAKAO_REST_API_KEY")
+        if not api_key:
+            return Response(
+                {"detail": "장소 검색 API 키가 설정되지 않았어요."},
+                status=503,
+            )
+
+        params = urlencode(
+            {
+                "query": f"{destination.destination.name_ko} {query}",
+                "size": 10,
+            }
+        )
+        kakao_request = Request(
+            f"https://dapi.kakao.com/v2/local/search/keyword.json?{params}",
+            headers={"Authorization": f"KakaoAK {api_key}"},
+        )
+
+        try:
+            with urlopen(kakao_request, timeout=5) as response:
+                documents = json.load(response)["documents"]
+        except (URLError, TimeoutError, ValueError, KeyError):
+            return Response(
+                {"detail": "장소 검색 결과를 불러오지 못했어요."},
+                status=502,
+            )
+
+        return Response(
+            [
+                {
+                    "id": place["id"],
+                    "name": place["place_name"],
+                    "address": place["road_address_name"] or place["address_name"],
+                }
+                for place in documents
+            ]
+        )
+
+    @staticmethod
+    def _parse_destination_id(value):
+        from uuid import UUID
+
+        try:
+            return UUID(value)
+        except ValueError:
+            raise ValidationError(
+                {"destination_id": "검색할 도시의 ID를 확인해 주세요."}
+            )
 
     def perform_create(self, serializer):
         trip = create_trip(

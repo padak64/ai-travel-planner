@@ -1,0 +1,212 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { useParams } from "next/navigation";
+
+import { getTrip, getTripPlaces, type TripPlace, searchPlaces, type PlaceSearchResult } from "@/lib/api";
+
+type TripDetail = Awaited<ReturnType<typeof getTrip>>;
+
+export default function TripPlacesPage() {
+  const { tripId } = useParams<{ tripId: string }>();
+
+  return <TripPlacesContent key={tripId} tripId={tripId} />;
+}
+
+function TripPlacesContent({ tripId }: { tripId: string }) {
+  const [trip, setTrip] = useState<TripDetail | null>(null);
+  const [error, setError] = useState("");
+
+  const [selectedDestinationId, setSelectedDestinationId] = useState("");
+
+  const [query, setQuery] = useState("");
+
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [searchResults, setSearchResults] = useState<PlaceSearchResult[] | null>(
+    null,
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getTrip(tripId, controller.signal)
+      .then(setTrip)
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+
+        setError(
+          err instanceof Error ? err.message : "여행 정보를 불러오지 못했어요.",
+        );
+      });
+
+    return () => controller.abort();
+  }, [tripId]);
+
+  const [places, setPlaces] = useState<TripPlace[] | null>(null);
+  const [placesError, setPlacesError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getTripPlaces(tripId, controller.signal)
+      .then(setPlaces)
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+
+        setPlacesError(
+          err instanceof Error ? err.message : "담아둔 장소를 불러오지 못했어요.",
+        );
+      });
+
+    return () => controller.abort();
+  }, [tripId]);
+
+  
+
+  const destinations = trip?.destinations ?? [];
+
+  const activeDestination =
+    destinations.find((destination) => destination.id === selectedDestinationId) ??
+    destinations[0];
+
+  async function handleSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const keyword = query.trim();
+    if (!activeDestination || !keyword || searching) return;
+
+    setSearching(true);
+    setSearchError("");
+    setSearchResults(null);
+
+    try {
+      const results = await searchPlaces(tripId, activeDestination.id, keyword);
+      setSearchResults(results);
+    } catch (error) {
+      setSearchError(
+        error instanceof Error ? error.message : "장소 검색에 실패했어요.",
+      );
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto max-w-2xl px-6 py-10 sm:px-8">
+      <h1 className="text-3xl font-bold tracking-tight">장소 선택</h1>
+
+      {error && <p role="alert" className="mt-4">{error}</p>}
+      {!trip && !error && <p role="status" className="mt-4">여행 정보 불러오는 중…</p>}
+
+      {trip && (
+        <section
+          aria-labelledby="trip-title"
+          className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-slate-900"
+        >
+          <h2 id="trip-title" className="text-xl font-semibold">{trip.title}</h2>
+          <p className="mt-2 text-sm text-slate-600">
+            {trip.start_date} ~ {trip.end_date}
+          </p>
+        </section>
+      )}
+
+      {activeDestination && (
+        <section aria-labelledby="place-search-title" className="mt-8">
+          <h2 id="place-search-title" className="text-xl font-semibold">
+            {activeDestination.name_ko}에서 장소 찾기
+          </h2>
+
+          {destinations.length > 1 && (
+            <label className="mt-3 block text-sm font-medium">
+              검색할 도시
+              <select
+                className="mt-1 block w-full rounded-xl border bg-background px-3 py-2"
+                value={activeDestination.id}
+                disabled={searching}
+                onChange={(event) => {
+                  setSelectedDestinationId(event.target.value);
+                  setSearchResults(null);
+                  setSearchError("");
+                }}
+              >
+                {destinations.map((destination) => (
+                  <option key={destination.id} value={destination.id}>
+                    {destination.name_ko}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <form onSubmit={handleSearch} className="mt-4">
+            <label htmlFor="place-query" className="block text-sm font-medium">
+              장소 이름
+            </label>
+            <div className="mt-2 flex gap-2">
+              <input
+                id="place-query"
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="예: 경복궁"
+                className="min-w-0 flex-1 rounded-xl border border-slate-400 bg-background px-4 py-3"
+              />
+              <button
+                type="submit"
+                disabled={searching || !query.trim()}
+                className="shrink-0 rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white disabled:opacity-50"
+              >
+                {searching ? "검색 중…" : "검색"}
+              </button>
+            </div>
+          </form>
+
+          {searchError && <p role="alert" className="mt-3">{searchError}</p>}
+
+          {searchResults?.length === 0 && (
+            <p role="status" className="mt-3">검색 결과가 없어요.</p>
+          )}
+
+          {searchResults && searchResults.length > 0 && (
+            <ul className="mt-4 space-y-2">
+              {searchResults.map((place) => (
+                <li key={place.id} className="rounded-xl border px-4 py-3">
+                  <p className="font-semibold">{place.name}</p>
+                  <p className="mt-1 text-sm">{place.address}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {trip && (
+        <section aria-labelledby="saved-places-title" className="mt-8">
+          <h2 id="saved-places-title" className="text-xl font-semibold">
+            담아둔 장소
+          </h2>
+
+          {placesError && <p role="alert" className="mt-3">{placesError}</p>}
+
+          {places === null && !placesError && (
+            <p role="status" className="mt-3">장소 목록을 불러오는 중…</p>
+          )}
+
+          {places?.length === 0 && (
+            <p className="mt-3 text-sm">아직 담은 장소가 없어요.</p>
+          )}
+
+          {places && places.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {places.map((place) => (
+                <li key={place.id} className="rounded-xl border px-4 py-3">
+                  {place.place_name}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}

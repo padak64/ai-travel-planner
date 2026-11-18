@@ -55,15 +55,7 @@ export async function getDestinations(
 }
 
 export async function login(email: string, password: string) {
-  const csrfResponse = await fetch(`${API_BASE_URL}/api/accounts/csrf/`, {
-    credentials: "include",
-  });
-
-  if (!csrfResponse.ok) {
-    throw new Error("로그인 준비에 실패했습니다.");
-  }
-
-  const { csrfToken } = await csrfResponse.json();
+  const csrfToken = await getCsrfToken();
 
   const response = await fetch(`${API_BASE_URL}/api/accounts/login/`, {
     method: "POST",
@@ -96,6 +88,133 @@ export async function getCurrentAccount(): Promise<{
     throw new Error(
       `로그인한 계정을 확인하지 못했습니다. (${response.status})`,
     );
+  }
+
+  return response.json();
+}
+
+async function getCsrfToken(): Promise<string> {
+  const response = await fetch(`${API_BASE_URL}/api/accounts/csrf/`, {
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    throw new Error("요청에 필요한 보안 토큰을 가져오지 못했습니다.");
+  }
+
+  const { csrfToken } = await response.json();
+  return csrfToken;
+}
+
+type CreateTripInput = {
+  title: string;
+  start_date: string;
+  end_date: string;
+  destination_ids: string[];
+};
+
+export async function createTrip(
+  input: CreateTripInput,
+): Promise<{ id: string; title: string }> {
+  const csrfToken = await getCsrfToken();
+
+  const response = await fetch(`${API_BASE_URL}/api/trips/`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRFToken": csrfToken,
+    },
+    body: JSON.stringify(input),
+  });
+
+  if (response.status === 403) {
+    throw new Error("여행을 저장할 수 없어요. 로그인 상태를 확인해 주세요.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`여행 저장에 실패했어요. (${response.status})`);
+  }
+
+  return response.json();
+}
+
+type TripDetail = {
+  id: string;
+  title: string;
+  start_date: string;
+  end_date: string;
+  destinations: { id: string; name_ko: string }[];
+};
+
+export async function getTrip(
+  tripId: string,
+  signal?: AbortSignal,
+): Promise<TripDetail> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${encodeURIComponent(tripId)}/`,
+    {
+      credentials: "include",
+      signal,
+    },
+  );
+
+  if (response.status === 404) {
+    throw new Error("이 여행을 찾을 수 없어요.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`여행 정보를 불러오지 못했어요. (${response.status})`);
+  }
+
+  return response.json();
+}
+
+export type TripPlace = {
+  id: string;
+  place: string;
+  place_name: string;
+};
+
+export async function getTripPlaces(
+  tripId: string,
+  signal?: AbortSignal,
+): Promise<TripPlace[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${encodeURIComponent(tripId)}/places/`,
+    { credentials: "include", signal },
+  );
+
+  if (!response.ok) {
+    throw new Error(`담아둔 장소를 불러오지 못했어요. (${response.status})`);
+  }
+
+  return response.json();
+}
+
+export type PlaceSearchResult = {
+  id: string;
+  name: string;
+  address: string;
+};
+
+export async function searchPlaces(
+  tripId: string,
+  destinationId: string,
+  query: string,
+): Promise<PlaceSearchResult[]> {
+  const params = new URLSearchParams({
+    destination_id: destinationId,
+    q: query,
+  });
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${encodeURIComponent(tripId)}/place-search/?${params}`,
+    { credentials: "include" },
+  );
+
+  if (!response.ok) {
+    throw new Error(`장소 검색에 실패했어요. (${response.status})`);
   }
 
   return response.json();
