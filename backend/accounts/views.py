@@ -1,5 +1,7 @@
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
+from django.middleware.csrf import get_token
+from django.views.decorators.cache import never_cache
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -21,3 +23,11 @@ class RegistrationView(APIView):
             {"id": str(user.pk), "email": user.email},
             status=status.HTTP_201_CREATED,
         )
+
+
+@method_decorator(never_cache, name="dispatch")
+class CSRFView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({"csrfToken": get_token(request)})
