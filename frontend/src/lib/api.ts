@@ -53,3 +53,50 @@ export async function getDestinations(
 
   return response.json();
 }
+
+export async function login(email: string, password: string) {
+  const csrfResponse = await fetch(`${API_BASE_URL}/api/accounts/csrf/`, {
+    credentials: "include",
+  });
+
+  if (!csrfResponse.ok) {
+    throw new Error("로그인 준비에 실패했습니다.");
+  }
+
+  const { csrfToken } = await csrfResponse.json();
+
+  const response = await fetch(`${API_BASE_URL}/api/accounts/login/`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRFToken": csrfToken,
+    },
+    body: JSON.stringify({ email, password }),
+  });
+
+  if (response.status === 400) {
+    throw new Error("이메일 또는 비밀번호를 확인해 주세요.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`로그인 요청에 실패했습니다. (${response.status})`);
+  }
+}
+
+export async function getCurrentAccount(): Promise<{
+  id: string;
+  email: string;
+}> {
+  const response = await fetch(`${API_BASE_URL}/api/accounts/current/`, {
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `로그인한 계정을 확인하지 못했습니다. (${response.status})`,
+    );
+  }
+
+  return response.json();
+}
