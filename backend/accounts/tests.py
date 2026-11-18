@@ -37,8 +37,12 @@ class AccountSessionTests(APITestCase):
             {"id": str(user.pk), "email": email},
         )
 
+        logout_url = reverse("accounts:logout")
+        self.assertEqual(client.post(logout_url).status_code, 403)
+        self.assertEqual(client.get(current_url).status_code, 200)
+
         logout_response = client.post(
-            reverse("accounts:logout"),
+            logout_url,
             HTTP_X_CSRFTOKEN=login_response.json()["csrfToken"],
         )
         self.assertEqual(logout_response.status_code, 204)
