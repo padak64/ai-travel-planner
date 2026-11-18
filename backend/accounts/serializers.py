@@ -40,3 +40,11 @@ class RegistrationSerializer(serializers.Serializer):
                     {"email": "이미 사용 중인 이메일입니다."}
                 ) from exc
             raise
+
+
+class LoginSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_email(self, value):
+        return get_user_model().objects.normalize_email(value)
