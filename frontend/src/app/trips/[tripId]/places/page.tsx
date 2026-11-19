@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "next/navigation";
 
-import { getTrip, getTripPlaces, type TripPlace, searchPlaces, type PlaceSearchResult, saveTripPlace } from "@/lib/api";
+import { getTrip, getTripPlaces, type TripPlace, searchPlaces, type PlaceSearchResult, saveTripPlace, removeTripPlace } from "@/lib/api";
 
 type TripDetail = Awaited<ReturnType<typeof getTrip>>;
 
@@ -29,6 +29,9 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
 
   const [savingPlaceId, setSavingPlaceId] = useState<string | null>(null);
   const [savePlaceError, setSavePlaceError] = useState("");
+
+  const [removingPlaceId, setRemovingPlaceId] = useState<string | null>(null);
+  const [removePlaceError, setRemovePlaceError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -96,7 +99,7 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
   }
 
   async function handleSavePlace(place: PlaceSearchResult) {
-    if (savingPlaceId !== null || places === null) return;
+    if (savingPlaceId !== null || places === null || removingPlaceId !== null) return;
 
     setSavingPlaceId(place.id);
     setSavePlaceError("");
@@ -122,6 +125,26 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
   const savedKakaoPlaceIds = new Set(
     (places ?? []).map((place) => place.kakao_place_id),
   );
+
+  async function handleRemovePlace(tripPlaceId: string) {
+    if (removingPlaceId !== null || savingPlaceId !== null) return;
+
+    setRemovingPlaceId(tripPlaceId);
+    setRemovePlaceError("");
+
+    try {
+      await removeTripPlace(tripId, tripPlaceId);
+      setPlaces((current) =>
+        current?.filter((place) => place.id !== tripPlaceId) ?? null,
+      );
+    } catch (error) {
+      setRemovePlaceError(
+        error instanceof Error ? error.message : "장소를 빼지 못했어요.",
+      );
+    } finally {
+      setRemovingPlaceId(null);
+    }
+  }
 
   return (
     <main className="mx-auto max-w-2xl px-6 py-10 sm:px-8">
@@ -213,7 +236,7 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
                     <button
                       type="button"
                       onClick={() => handleSavePlace(place)}
-                      disabled={savingPlaceId !== null || places === null}
+                      disabled={savingPlaceId !== null || places === null || removingPlaceId !== null}
                       className="mt-3 rounded-lg bg-teal-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
                     >
                       {savingPlaceId === place.id ? "담는 중…" : "담기"}
@@ -233,6 +256,7 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
           </h2>
 
           {placesError && <p role="alert" className="mt-3">{placesError}</p>}
+          {removePlaceError && <p role="alert" className="mt-3">{removePlaceError}</p>}
 
           {places === null && !placesError && (
             <p role="status" className="mt-3">장소 목록을 불러오는 중…</p>
@@ -245,8 +269,19 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
           {places && places.length > 0 && (
             <ul className="mt-3 space-y-2">
               {places.map((place) => (
-                <li key={place.id} className="rounded-xl border px-4 py-3">
-                  {place.place_name}
+                <li
+                  key={place.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                >
+                  <span>{place.place_name}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePlace(place.id)}
+                    disabled={removingPlaceId !== null || savingPlaceId !== null}
+                    className="shrink-0 rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+                  >
+                    {removingPlaceId === place.id ? "빼는 중…" : "빼기"}
+                  </button>
                 </li>
               ))}
             </ul>

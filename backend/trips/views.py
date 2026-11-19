@@ -9,10 +9,12 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.exceptions import ValidationError
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import APIException
 from django.db import transaction, IntegrityError
 from django.shortcuts import get_object_or_404
 from django.contrib.gis.geos import Point
 from django.core import signing
+from django.db.models.deletion import ProtectedError
 
 from .models import (
     ItineraryItem,
@@ -231,9 +233,15 @@ class TripViewSet(viewsets.ModelViewSet):
             sync_trip_days(trip)
 
 
+class TripPlaceInUse(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "일정에 들어간 장소예요. 일정에서 먼저 빼 주세요."
+
+
 class TripPlaceViewSet(
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     serializer_class = TripPlaceSerializer
@@ -264,6 +272,12 @@ class TripPlaceViewSet(
             raise ValidationError({"place": "이미 여행에 추가한 장소입니다."})
 
         serializer.save(trip=trip)
+
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except ProtectedError as error:
+            raise TripPlaceInUse() from error
 
 
 class ItineraryItemViewSet(

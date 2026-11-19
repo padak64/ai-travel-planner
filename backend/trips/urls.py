@@ -75,4 +75,9 @@ urlpatterns = [
         itinerary_route_transport,
         name="itinerary-route-transport",
     ),
+    path(
+        "<uuid:trip_id>/places/<uuid:pk>/",
+        TripPlaceViewSet.as_view({"delete": "destroy"}),
+        name="trip-place-detail",
+    ),
 ] + router.urls

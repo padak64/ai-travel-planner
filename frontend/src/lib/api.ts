@@ -250,3 +250,26 @@ export async function saveTripPlace(
 
   return response.json();
 }
+
+export async function removeTripPlace(
+  tripId: string,
+  tripPlaceId: string,
+): Promise<void> {
+  const csrfToken = await getCsrfToken();
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${encodeURIComponent(tripId)}/places/${encodeURIComponent(tripPlaceId)}/`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: { "X-CSRFToken": csrfToken },
+    },
+  );
+
+  if (response.status === 409) {
+    throw new Error("일정에 들어간 장소예요. 일정에서 먼저 빼 주세요.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`장소를 빼지 못했어요. (${response.status})`);
+  }
+}
