@@ -3,6 +3,8 @@ import os
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from uuid import UUID
+
 
 from rest_framework import viewsets, mixins, status, viewsets
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -11,10 +13,11 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import APIException
 from django.db import transaction, IntegrityError
+from django.db.models import Max
+from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.contrib.gis.geos import Point
 from django.core import signing
-from django.db.models.deletion import ProtectedError
 
 from .models import (
     ItineraryItem,
@@ -359,6 +362,59 @@ class ItineraryItemViewSet(
                 ).data,
             }
         )
+
+    @transaction.atomic
+    def move(self, request, *args, **kwargs):
+        source_day = self.get_day()
+
+        try:
+            target_day_id = UUID(str(request.data.get("target_day_id")))
+        except ValueError:
+            raise ValidationError({"target_day_id": "옮길 날짜를 선택해 주세요."})
+
+        if target_day_id == source_day.pk:
+            raise ValidationError({"target_day_id": "다른 날짜를 선택해 주세요."})
+
+        # 두 날짜를 같은 순서로 잠가 반대 방향의 이동 요청도 순차 처리한다.
+        days = {
+            day.pk: day
+            for day in TripDay.objects.select_for_update()
+            .filter(trip_id=source_day.trip_id, pk__in=[source_day.pk, target_day_id])
+            .order_by("pk")
+        }
+        target_day = days.get(target_day_id)
+        if target_day is None:
+            raise ValidationError({"target_day_id": "이 여행의 날짜를 선택해 주세요."})
+
+        item = self.get_object()
+
+        has_same_place = target_day.items.filter(
+            trip_place_id=item.trip_place_id,
+        ).exists()
+
+        if has_same_place and request.data.get("confirm_duplicate") is not True:
+            return Response(
+                {
+                    "code": "duplicate_visit",
+                    "detail": (
+                        f"{target_day.day_number}일차에 이미 "
+                        f"{item.trip_place.place.name} 방문이 있어요. "
+                        "그래도 옮길까요?"
+                    ),
+                },
+                status=409,
+            )
+
+        last_order = target_day.items.aggregate(last=Max("order"))["last"]
+
+        item.day = target_day
+        item.order = (last_order or 0) + 1
+        item.save(update_fields=["day", "order"])
+
+        sync_itinerary_routes(source_day)
+        sync_itinerary_routes(target_day)
+
+        return Response(self.get_serializer(item).data)
 
 
 class ItineraryRouteViewSet(viewsets.GenericViewSet):

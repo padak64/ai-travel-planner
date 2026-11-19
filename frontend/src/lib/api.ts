@@ -391,3 +391,42 @@ export async function reorderItineraryItems(
   const data: { items: ItineraryItem[] } = await response.json();
   return data.items;
 }
+
+export async function moveItineraryItem(
+  tripId: string,
+  dayId: string,
+  itemId: string,
+  targetDayId: string,
+  confirmDuplicate = false,
+): Promise<string | null> {
+  const csrfToken = await getCsrfToken();
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/items/${itemId}/move/`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify({
+        target_day_id: targetDayId,
+        confirm_duplicate: confirmDuplicate,
+      }),
+    },
+  );
+
+  if (response.status === 409) {
+    const data = await response.json().catch(() => null);
+
+    if (data?.code === "duplicate_visit" && typeof data.detail === "string") {
+      return data.detail;
+    }
+  }
+
+  if (!response.ok) {
+    throw new Error(`방문 날짜를 옮기지 못했어요. (${response.status})`);
+  }
+
+  return null;
+}

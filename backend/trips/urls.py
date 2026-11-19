@@ -66,6 +66,11 @@ urlpatterns = [
         name="itinerary-item-detail",
     ),
     path(
+        "<uuid:trip_id>/days/<uuid:day_id>/items/<uuid:pk>/move/",
+        ItineraryItemViewSet.as_view({"post": "move"}),
+        name="itinerary-item-move",
+    ),
+    path(
         "<uuid:trip_id>/places/",
         trip_place_list,
         name="trip-place-list",

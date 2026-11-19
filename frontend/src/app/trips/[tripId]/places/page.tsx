@@ -18,6 +18,7 @@ import {
   addItineraryItem,
   removeItineraryItem,
   reorderItineraryItems,
+  moveItineraryItem,
 } from "@/lib/api";
 import DayItineraryMap from "@/components/DayItineraryMap";
 import { createPortal } from "react-dom";
@@ -424,6 +425,7 @@ function TripItinerary({
           dayId={activeDay.id}
           places={places}
           mapContainer={mapContainer}
+          days={days ?? []}
         />
       )}
     </section>
@@ -435,11 +437,13 @@ function DayItinerary({
   dayId,
   places,
   mapContainer,
+  days,
 }: {
   tripId: string;
   dayId: string;
   places: TripPlace[];
   mapContainer: HTMLDivElement | null;
+  days: TripDay[];
 }) {
   const [items, setItems] = useState<ItineraryItem[] | null>(null);
   const [error, setError] = useState("");
@@ -451,6 +455,9 @@ function DayItinerary({
 
   const [reordering, setReordering] = useState(false);
   const [reorderError, setReorderError] = useState("");
+
+  const [movingItemId, setMovingItemId] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -511,7 +518,11 @@ function DayItinerary({
   if (error) return <p role="alert">{error}</p>;
   if (items === null) return <p role="status">일정을 불러오는 중…</p>;
 
-  const isEditing = addingPlaceId !== null || removingItemId !== null || reordering;
+  const isEditing =
+    addingPlaceId !== null ||
+    removingItemId !== null ||
+    reordering ||
+    movingItemId !== null;
 
   async function handleMoveItem(index: number, direction: -1 | 1) {
     if (items === null || isEditing) return;
@@ -534,6 +545,41 @@ function DayItinerary({
       );
     } finally {
       setReordering(false);
+    }
+  }
+
+  const targetDays = days.filter((day) => day.id !== dayId);
+
+  async function handleChangeVisitDay(itemId: string, targetDayId: string) {
+    if (isEditing || !targetDayId) return;
+
+    setMovingItemId(itemId);
+    setMoveError("");
+
+    try {
+      const warning = await moveItineraryItem(tripId, dayId, itemId, targetDayId);
+      if (warning !== null) {
+        if (!window.confirm(warning)) return;
+
+        const retryWarning = await moveItineraryItem(
+          tripId,
+          dayId,
+          itemId,
+          targetDayId,
+          true,
+        );
+
+        if (retryWarning !== null) throw new Error(retryWarning);
+      }
+      setItems((current) =>
+        current?.filter((item) => item.id !== itemId) ?? null,
+      );
+    } catch (error) {
+      setMoveError(
+        error instanceof Error ? error.message : "방문 날짜를 옮기지 못했어요.",
+      );
+    } finally {
+      setMovingItemId(null);
     }
   }
 
@@ -570,6 +616,41 @@ function DayItinerary({
               >
                 {removingItemId === item.id ? "빼는 중…" : "일정에서 빼기"}
               </button>
+              {targetDays.length > 0 && (
+                <form
+                  className="mt-2 flex flex-wrap gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const targetDayId = new FormData(event.currentTarget).get("targetDayId");
+                    if (typeof targetDayId === "string") {
+                      void handleChangeVisitDay(item.id, targetDayId);
+                    }
+                  }}
+                >
+                  <select
+                    name="targetDayId"
+                    aria-label={`${item.place_name}을 옮길 날짜`}
+                    defaultValue=""
+                    required
+                    disabled={isEditing}
+                    className="rounded-lg border bg-background px-2 py-1 text-sm"
+                  >
+                    <option value="" disabled>옮길 날짜</option>
+                    {targetDays.map((day) => (
+                      <option key={day.id} value={day.id}>
+                        {day.day_number}일차 · {day.date}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={isEditing}
+                    className="rounded-lg border px-2 py-1 text-sm disabled:opacity-50"
+                  >
+                    {movingItemId === item.id ? "옮기는 중…" : "옮기기"}
+                  </button>
+                </form>
+              )}
             </li>
           ))}
           {mapContainer &&
@@ -580,6 +661,7 @@ function DayItinerary({
       {addError && <p role="alert">{addError}</p>}
       {removeError && <p role="alert">{removeError}</p>}
       {reorderError && <p role="alert">{reorderError}</p>}
+      {moveError && <p role="alert">{moveError}</p>}
 
       {places.map((place) => (
         <div key={place.id} className="flex items-center gap-3">
