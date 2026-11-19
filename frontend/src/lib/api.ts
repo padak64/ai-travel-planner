@@ -364,3 +364,30 @@ export async function removeItineraryItem(
     throw new Error(`방문 일정을 빼지 못했어요. (${response.status})`);
   }
 }
+
+export async function reorderItineraryItems(
+  tripId: string,
+  dayId: string,
+  itemIds: string[],
+): Promise<ItineraryItem[]> {
+  const csrfToken = await getCsrfToken();
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/items/reorder/`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify({ item_ids: itemIds }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`방문 순서를 바꾸지 못했어요. (${response.status})`);
+  }
+
+  const data: { items: ItineraryItem[] } = await response.json();
+  return data.items;
+}

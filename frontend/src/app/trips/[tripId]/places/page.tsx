@@ -16,7 +16,8 @@ import {
   type TripDay,
   type ItineraryItem,
   addItineraryItem,
-  removeItineraryItem
+  removeItineraryItem,
+  reorderItineraryItems,
 } from "@/lib/api";
 import DayItineraryMap from "@/components/DayItineraryMap";
 import { createPortal } from "react-dom";
@@ -448,6 +449,9 @@ function DayItinerary({
   const [removingItemId, setRemovingItemId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState("");
 
+  const [reordering, setReordering] = useState(false);
+  const [reorderError, setReorderError] = useState("");
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -463,7 +467,7 @@ function DayItinerary({
   }, [tripId, dayId]);
 
   async function handleAddPlace(tripPlaceId: string) {
-    if (items === null || addingPlaceId !== null || removingItemId !== null) return;
+    if (items === null || isEditing) return;
 
     const nextOrder = Math.max(0, ...items.map((item) => item.order)) + 1;
     setAddingPlaceId(tripPlaceId);
@@ -487,7 +491,7 @@ function DayItinerary({
   }
 
   async function handleRemoveItem(itemId: string) {
-    if (removingItemId !== null || addingPlaceId !== null) return;
+    if (isEditing) return;
 
     setRemovingItemId(itemId);
     setRemoveError("");
@@ -507,19 +511,61 @@ function DayItinerary({
   if (error) return <p role="alert">{error}</p>;
   if (items === null) return <p role="status">일정을 불러오는 중…</p>;
 
+  const isEditing = addingPlaceId !== null || removingItemId !== null || reordering;
+
+  async function handleMoveItem(index: number, direction: -1 | 1) {
+    if (items === null || isEditing) return;
+
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= items.length) return;
+
+    const itemIds = items.map((item) => item.id);
+    [itemIds[index], itemIds[nextIndex]] = [itemIds[nextIndex], itemIds[index]];
+
+    setReordering(true);
+    setReorderError("");
+
+    try {
+      const updatedItems = await reorderItineraryItems(tripId, dayId, itemIds);
+      setItems(updatedItems);
+    } catch (error) {
+      setReorderError(
+        error instanceof Error ? error.message : "방문 순서를 바꾸지 못했어요.",
+      );
+    } finally {
+      setReordering(false);
+    }
+  }
+
   return (
     <div className="mt-4 space-y-4">
       {items.length === 0 ? (
         <p>아직 방문 일정이 없어요.</p>
       ) : (
         <ol className="list-decimal space-y-2 pl-6">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <li key={item.id}>
               {item.place_name}
               <button
                 type="button"
+                onClick={() => handleMoveItem(index, -1)}
+                disabled={isEditing || index === 0}
+                className="ml-2 rounded-lg border px-2 py-1 text-sm disabled:opacity-50"
+              >
+                위로
+              </button>
+              <button
+                type="button"
+                onClick={() => handleMoveItem(index, 1)}
+                disabled={isEditing || index === items.length - 1}
+                className="ml-2 rounded-lg border px-2 py-1 text-sm disabled:opacity-50"
+              >
+                아래로
+              </button>
+              <button
+                type="button"
                 onClick={() => handleRemoveItem(item.id)}
-                disabled={removingItemId !== null || addingPlaceId !== null}
+                disabled={isEditing}
                 className="ml-3 rounded-lg border px-3 py-1 text-sm disabled:opacity-50"
               >
                 {removingItemId === item.id ? "빼는 중…" : "일정에서 빼기"}
@@ -533,6 +579,7 @@ function DayItinerary({
 
       {addError && <p role="alert">{addError}</p>}
       {removeError && <p role="alert">{removeError}</p>}
+      {reorderError && <p role="alert">{reorderError}</p>}
 
       {places.map((place) => (
         <div key={place.id} className="flex items-center gap-3">
@@ -540,7 +587,7 @@ function DayItinerary({
           <button
             type="button"
             onClick={() => handleAddPlace(place.id)}
-            disabled={addingPlaceId !== null || removingItemId !== null}
+            disabled={isEditing}
             className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
           >
             {addingPlaceId === place.id ? "추가 중…" : "이날 일정에 추가"}
