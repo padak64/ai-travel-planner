@@ -119,6 +119,10 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
     }
   }
 
+  const savedKakaoPlaceIds = new Set(
+    (places ?? []).map((place) => place.kakao_place_id),
+  );
+
   return (
     <main className="mx-auto max-w-2xl px-6 py-10 sm:px-8">
       <h1 className="text-3xl font-bold tracking-tight">장소 선택</h1>
@@ -201,14 +205,20 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
                 <li key={place.id} className="rounded-xl border px-4 py-3">
                   <p className="font-semibold">{place.name}</p>
                   <p className="mt-1 text-sm">{place.address}</p>
-                  <button
-                    type="button"
-                    onClick={() => handleSavePlace(place)}
-                    disabled={savingPlaceId !== null || places === null}
-                    className="mt-3 rounded-lg bg-teal-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                  >
-                    {savingPlaceId === place.id ? "담는 중…" : "담기"}
-                  </button>
+                  {savedKakaoPlaceIds.has(place.id) ? (
+                    <span className="mt-3 inline-block text-sm font-semibold text-teal-700 dark:text-teal-300">
+                      담았어요
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleSavePlace(place)}
+                      disabled={savingPlaceId !== null || places === null}
+                      className="mt-3 rounded-lg bg-teal-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    >
+                      {savingPlaceId === place.id ? "담는 중…" : "담기"}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

@@ -125,12 +125,19 @@ class TripPlaceSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    kakao_place_id = serializers.CharField(
+        source="place.kakao_place_id",
+        read_only=True,
+        allow_null=True,
+    )
+
     class Meta:
         model = TripPlace
         fields = [
             "id",
             "place",
             "place_name",
+            "kakao_place_id",
             "created_at",
         ]
         read_only_fields = [

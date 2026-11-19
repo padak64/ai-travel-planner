@@ -174,6 +174,7 @@ export type TripPlace = {
   id: string;
   place: string;
   place_name: string;
+  kakao_place_id: string | null;
 };
 
 export async function getTripPlaces(
