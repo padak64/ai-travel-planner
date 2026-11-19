@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "next/navigation";
 
-import { getTrip, getTripPlaces, type TripPlace, searchPlaces, type PlaceSearchResult } from "@/lib/api";
+import { getTrip, getTripPlaces, type TripPlace, searchPlaces, type PlaceSearchResult, saveTripPlace } from "@/lib/api";
 
 type TripDetail = Awaited<ReturnType<typeof getTrip>>;
 
@@ -26,6 +26,9 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
   const [searchResults, setSearchResults] = useState<PlaceSearchResult[] | null>(
     null,
   );
+
+  const [savingPlaceId, setSavingPlaceId] = useState<string | null>(null);
+  const [savePlaceError, setSavePlaceError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,6 +92,30 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
       );
     } finally {
       setSearching(false);
+    }
+  }
+
+  async function handleSavePlace(place: PlaceSearchResult) {
+    if (savingPlaceId !== null || places === null) return;
+
+    setSavingPlaceId(place.id);
+    setSavePlaceError("");
+
+    try {
+      const savedPlace = await saveTripPlace(tripId, place.save_token);
+
+      setPlaces((current) => {
+        const list = current ?? [];
+        return list.some((item) => item.id === savedPlace.id)
+          ? list
+          : [...list, savedPlace];
+      });
+    } catch (error) {
+      setSavePlaceError(
+        error instanceof Error ? error.message : "장소를 담지 못했어요.",
+      );
+    } finally {
+      setSavingPlaceId(null);
     }
   }
 
@@ -162,6 +189,7 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
           </form>
 
           {searchError && <p role="alert" className="mt-3">{searchError}</p>}
+          {savePlaceError && <p role="alert" className="mt-3">{savePlaceError}</p>}
 
           {searchResults?.length === 0 && (
             <p role="status" className="mt-3">검색 결과가 없어요.</p>
@@ -173,6 +201,14 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
                 <li key={place.id} className="rounded-xl border px-4 py-3">
                   <p className="font-semibold">{place.name}</p>
                   <p className="mt-1 text-sm">{place.address}</p>
+                  <button
+                    type="button"
+                    onClick={() => handleSavePlace(place)}
+                    disabled={savingPlaceId !== null || places === null}
+                    className="mt-3 rounded-lg bg-teal-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    {savingPlaceId === place.id ? "담는 중…" : "담기"}
+                  </button>
                 </li>
               ))}
             </ul>

@@ -11,6 +11,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db import transaction, IntegrityError
 from django.shortcuts import get_object_or_404
+from django.contrib.gis.geos import Point
+from django.core import signing
 
 from .models import (
     ItineraryItem,
@@ -21,6 +23,7 @@ from .models import (
     Country,
     Destination,
     TripDestination,
+    Place,
 )
 from .serializers import (
     ItineraryItemSerializer,
@@ -122,15 +125,66 @@ class TripViewSet(viewsets.ModelViewSet):
                 status=502,
             )
 
+        results = []
+
+        for place in documents:
+            result = {
+                "id": place["id"],
+                "name": place["place_name"],
+                "address": place["road_address_name"] or place["address_name"],
+                "longitude": place["x"],
+                "latitude": place["y"],
+            }
+
+            result["save_token"] = signing.dumps(
+                {"trip_id": str(trip.pk), "place": result},
+                salt="trips.kakao-place",
+            )
+            results.append(result)
+
+        return Response(results)
+
+    @action(detail=True, methods=["post"], url_path="save-place")
+    def save_place(self, request, pk=None):
+        trip = self.get_object()
+        token = request.data.get("save_token")
+
+        if not isinstance(token, str) or not token:
+            raise ValidationError({"save_token": "담을 장소를 선택해 주세요."})
+
+        try:
+            selection = signing.loads(
+                token,
+                salt="trips.kakao-place",
+                max_age=1800,
+            )
+        except signing.BadSignature:
+            raise ValidationError({"save_token": "장소를 다시 검색해 주세요."})
+
+        if selection["trip_id"] != str(trip.pk):
+            raise ValidationError({"save_token": "이 여행에서 다시 검색해 주세요."})
+
+        result = selection["place"]
+        longitude = float(result["longitude"])
+        latitude = float(result["latitude"])
+
+        with transaction.atomic():
+            place, _ = Place.objects.get_or_create(
+                kakao_place_id=result["id"],
+                defaults={
+                    "name": result["name"],
+                    "address": result["address"],
+                    "location": Point(longitude, latitude, srid=4326),
+                },
+            )
+            trip_place, created = TripPlace.objects.get_or_create(
+                trip=trip,
+                place=place,
+            )
+
         return Response(
-            [
-                {
-                    "id": place["id"],
-                    "name": place["place_name"],
-                    "address": place["road_address_name"] or place["address_name"],
-                }
-                for place in documents
-            ]
+            TripPlaceSerializer(trip_place).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
     @staticmethod

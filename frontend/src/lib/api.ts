@@ -196,6 +196,7 @@ export type PlaceSearchResult = {
   id: string;
   name: string;
   address: string;
+  save_token: string;
 };
 
 export async function searchPlaces(
@@ -215,6 +216,35 @@ export async function searchPlaces(
 
   if (!response.ok) {
     throw new Error(`장소 검색에 실패했어요. (${response.status})`);
+  }
+
+  return response.json();
+}
+
+export async function saveTripPlace(
+  tripId: string,
+  saveToken: string,
+): Promise<TripPlace> {
+  const csrfToken = await getCsrfToken();
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${encodeURIComponent(tripId)}/save-place/`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify({ save_token: saveToken }),
+    },
+  );
+
+  if (response.status === 400) {
+    throw new Error("장소를 다시 검색한 뒤 담아 주세요.");
+  }
+
+  if (!response.ok) {
+    throw new Error(`장소를 담지 못했어요. (${response.status})`);
   }
 
   return response.json();
