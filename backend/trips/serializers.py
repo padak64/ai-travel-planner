@@ -156,12 +156,25 @@ class ItineraryItemSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    latitude = serializers.FloatField(
+        source="trip_place.place.location.y",
+        read_only=True,
+        allow_null=True,
+    )
+    longitude = serializers.FloatField(
+        source="trip_place.place.location.x",
+        read_only=True,
+        allow_null=True,
+    )
+
     class Meta:
         model = ItineraryItem
         fields = [
             "id",
             "trip_place",
             "place_name",
+            "latitude",
+            "longitude",
             "order",
             "start_time",
             "end_time",

@@ -284,6 +284,8 @@ export type ItineraryItem = {
   id: string;
   place_name: string;
   order: number;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 export async function getTripDays(
@@ -341,4 +343,24 @@ export async function addItineraryItem(
   }
 
   return response.json();
+}
+
+export async function removeItineraryItem(
+  tripId: string,
+  dayId: string,
+  itemId: string,
+): Promise<void> {
+  const csrfToken = await getCsrfToken();
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/items/${itemId}/`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: { "X-CSRFToken": csrfToken },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`방문 일정을 빼지 못했어요. (${response.status})`);
+  }
 }

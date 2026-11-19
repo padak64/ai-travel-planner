@@ -56,9 +56,24 @@ urlpatterns = [
         name="itinerary-item-list",
     ),
     path(
+        "<uuid:trip_id>/days/<uuid:day_id>/items/reorder/",
+        itinerary_item_reorder,
+        name="itinerary-item-reorder",
+    ),
+    path(
+        "<uuid:trip_id>/days/<uuid:day_id>/items/<uuid:pk>/",
+        ItineraryItemViewSet.as_view({"delete": "destroy"}),
+        name="itinerary-item-detail",
+    ),
+    path(
         "<uuid:trip_id>/places/",
         trip_place_list,
         name="trip-place-list",
+    ),
+    path(
+        "<uuid:trip_id>/places/<uuid:pk>/",
+        TripPlaceViewSet.as_view({"delete": "destroy"}),
+        name="trip-place-detail",
     ),
     path(
         "<uuid:trip_id>/days/<uuid:day_id>/routes/sync/",
@@ -66,18 +81,8 @@ urlpatterns = [
         name="itinerary-route-sync",
     ),
     path(
-        "<uuid:trip_id>/days/<uuid:day_id>/items/reorder/",
-        itinerary_item_reorder,
-        name="itinerary-item-reorder",
-    ),
-    path(
         "<uuid:trip_id>/days/<uuid:day_id>/routes/<uuid:pk>/transport/",
         itinerary_route_transport,
         name="itinerary-route-transport",
-    ),
-    path(
-        "<uuid:trip_id>/places/<uuid:pk>/",
-        TripPlaceViewSet.as_view({"delete": "destroy"}),
-        name="trip-place-detail",
     ),
 ] + router.urls

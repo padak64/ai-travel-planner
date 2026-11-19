@@ -299,6 +299,7 @@ class TripPlaceViewSet(
 class ItineraryItemViewSet(
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     serializer_class = ItineraryItemSerializer
