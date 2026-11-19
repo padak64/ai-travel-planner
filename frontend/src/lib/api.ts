@@ -273,3 +273,72 @@ export async function removeTripPlace(
     throw new Error(`장소를 빼지 못했어요. (${response.status})`);
   }
 }
+
+export type TripDay = {
+  id: string;
+  date: string;
+  day_number: number;
+};
+
+export type ItineraryItem = {
+  id: string;
+  place_name: string;
+  order: number;
+};
+
+export async function getTripDays(
+  tripId: string,
+  signal?: AbortSignal,
+): Promise<TripDay[]> {
+  const response = await fetch(`${API_BASE_URL}/api/trips/${tripId}/days/`, {
+    credentials: "include",
+    signal,
+  });
+
+  if (!response.ok) throw new Error("여행 날짜를 불러오지 못했어요.");
+  return response.json();
+}
+
+export async function getItineraryItems(
+  tripId: string,
+  dayId: string,
+  signal?: AbortSignal,
+): Promise<ItineraryItem[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/items/`,
+    { credentials: "include", signal },
+  );
+
+  if (!response.ok) throw new Error("방문 일정을 불러오지 못했어요.");
+  return response.json();
+}
+
+export async function addItineraryItem(
+  tripId: string,
+  dayId: string,
+  tripPlaceId: string,
+  order: number,
+): Promise<ItineraryItem> {
+  const csrfToken = await getCsrfToken();
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/items/`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify({
+        trip_place: tripPlaceId,
+        order,
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`일정에 장소를 추가하지 못했어요. (${response.status})`);
+  }
+
+  return response.json();
+}

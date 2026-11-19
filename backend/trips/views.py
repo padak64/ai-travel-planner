@@ -146,6 +146,22 @@ class TripViewSet(viewsets.ModelViewSet):
 
         return Response(results)
 
+    @action(detail=True, methods=["get"], url_path="days")
+    def list_days(self, request, pk=None):
+        trip = self.get_object()
+        days = trip.days.order_by("day_number")
+
+        return Response(
+            [
+                {
+                    "id": str(day.pk),
+                    "date": day.date.isoformat(),
+                    "day_number": day.day_number,
+                }
+                for day in days
+            ]
+        )
+
     @action(detail=True, methods=["post"], url_path="save-place")
     def save_place(self, request, pk=None):
         trip = self.get_object()

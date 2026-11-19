@@ -3,7 +3,20 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "next/navigation";
 
-import { getTrip, getTripPlaces, type TripPlace, searchPlaces, type PlaceSearchResult, saveTripPlace, removeTripPlace } from "@/lib/api";
+import {
+  getTrip,
+  getTripPlaces,
+  type TripPlace,
+  searchPlaces,
+  type PlaceSearchResult,
+  saveTripPlace,
+  removeTripPlace,
+  getTripDays,
+  getItineraryItems,
+  type TripDay,
+  type ItineraryItem,
+  addItineraryItem,
+} from "@/lib/api";
 
 type TripDetail = Awaited<ReturnType<typeof getTrip>>;
 
@@ -23,9 +36,9 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
 
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
-  const [searchResults, setSearchResults] = useState<PlaceSearchResult[] | null>(
-    null,
-  );
+  const [searchResults, setSearchResults] = useState<
+    PlaceSearchResult[] | null
+  >(null);
 
   const [savingPlaceId, setSavingPlaceId] = useState<string | null>(null);
   const [savePlaceError, setSavePlaceError] = useState("");
@@ -61,20 +74,21 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
         if (controller.signal.aborted) return;
 
         setPlacesError(
-          err instanceof Error ? err.message : "담아둔 장소를 불러오지 못했어요.",
+          err instanceof Error
+            ? err.message
+            : "담아둔 장소를 불러오지 못했어요.",
         );
       });
 
     return () => controller.abort();
   }, [tripId]);
 
-  
-
   const destinations = trip?.destinations ?? [];
 
   const activeDestination =
-    destinations.find((destination) => destination.id === selectedDestinationId) ??
-    destinations[0];
+    destinations.find(
+      (destination) => destination.id === selectedDestinationId,
+    ) ?? destinations[0];
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -99,7 +113,8 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
   }
 
   async function handleSavePlace(place: PlaceSearchResult) {
-    if (savingPlaceId !== null || places === null || removingPlaceId !== null) return;
+    if (savingPlaceId !== null || places === null || removingPlaceId !== null)
+      return;
 
     setSavingPlaceId(place.id);
     setSavePlaceError("");
@@ -134,8 +149,9 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
 
     try {
       await removeTripPlace(tripId, tripPlaceId);
-      setPlaces((current) =>
-        current?.filter((place) => place.id !== tripPlaceId) ?? null,
+      setPlaces(
+        (current) =>
+          current?.filter((place) => place.id !== tripPlaceId) ?? null,
       );
     } catch (error) {
       setRemovePlaceError(
@@ -150,15 +166,25 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
     <main className="mx-auto max-w-2xl px-6 py-10 sm:px-8">
       <h1 className="text-3xl font-bold tracking-tight">장소 선택</h1>
 
-      {error && <p role="alert" className="mt-4">{error}</p>}
-      {!trip && !error && <p role="status" className="mt-4">여행 정보 불러오는 중…</p>}
+      {error && (
+        <p role="alert" className="mt-4">
+          {error}
+        </p>
+      )}
+      {!trip && !error && (
+        <p role="status" className="mt-4">
+          여행 정보 불러오는 중…
+        </p>
+      )}
 
       {trip && (
         <section
           aria-labelledby="trip-title"
           className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-slate-900"
         >
-          <h2 id="trip-title" className="text-xl font-semibold">{trip.title}</h2>
+          <h2 id="trip-title" className="text-xl font-semibold">
+            {trip.title}
+          </h2>
           <p className="mt-2 text-sm text-slate-600">
             {trip.start_date} ~ {trip.end_date}
           </p>
@@ -215,11 +241,21 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
             </div>
           </form>
 
-          {searchError && <p role="alert" className="mt-3">{searchError}</p>}
-          {savePlaceError && <p role="alert" className="mt-3">{savePlaceError}</p>}
+          {searchError && (
+            <p role="alert" className="mt-3">
+              {searchError}
+            </p>
+          )}
+          {savePlaceError && (
+            <p role="alert" className="mt-3">
+              {savePlaceError}
+            </p>
+          )}
 
           {searchResults?.length === 0 && (
-            <p role="status" className="mt-3">검색 결과가 없어요.</p>
+            <p role="status" className="mt-3">
+              검색 결과가 없어요.
+            </p>
           )}
 
           {searchResults && searchResults.length > 0 && (
@@ -236,7 +272,11 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
                     <button
                       type="button"
                       onClick={() => handleSavePlace(place)}
-                      disabled={savingPlaceId !== null || places === null || removingPlaceId !== null}
+                      disabled={
+                        savingPlaceId !== null ||
+                        places === null ||
+                        removingPlaceId !== null
+                      }
                       className="mt-3 rounded-lg bg-teal-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
                     >
                       {savingPlaceId === place.id ? "담는 중…" : "담기"}
@@ -255,11 +295,21 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
             담아둔 장소
           </h2>
 
-          {placesError && <p role="alert" className="mt-3">{placesError}</p>}
-          {removePlaceError && <p role="alert" className="mt-3">{removePlaceError}</p>}
+          {placesError && (
+            <p role="alert" className="mt-3">
+              {placesError}
+            </p>
+          )}
+          {removePlaceError && (
+            <p role="alert" className="mt-3">
+              {removePlaceError}
+            </p>
+          )}
 
           {places === null && !placesError && (
-            <p role="status" className="mt-3">장소 목록을 불러오는 중…</p>
+            <p role="status" className="mt-3">
+              장소 목록을 불러오는 중…
+            </p>
           )}
 
           {places?.length === 0 && (
@@ -277,7 +327,9 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
                   <button
                     type="button"
                     onClick={() => handleRemovePlace(place.id)}
-                    disabled={removingPlaceId !== null || savingPlaceId !== null}
+                    disabled={
+                      removingPlaceId !== null || savingPlaceId !== null
+                    }
                     className="shrink-0 rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
                   >
                     {removingPlaceId === place.id ? "빼는 중…" : "빼기"}
@@ -288,6 +340,166 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
           )}
         </section>
       )}
+      {trip && (
+        <TripItinerary key={tripId} tripId={tripId} places={places ?? []} />
+      )}
     </main>
+  );
+}
+
+function TripItinerary({
+  tripId,
+  places,
+}: {
+  tripId: string;
+  places: TripPlace[];
+}) {
+  const [days, setDays] = useState<TripDay[] | null>(null);
+  const [selectedDayId, setSelectedDayId] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getTripDays(tripId, controller.signal)
+      .then(setDays)
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError("여행 날짜를 불러오지 못했어요.");
+        }
+      });
+
+    return () => controller.abort();
+  }, [tripId]);
+
+  const activeDay = days?.find((day) => day.id === selectedDayId) ?? days?.[0];
+
+  return (
+    <section aria-labelledby="itinerary-title" className="mt-8">
+      <h2 id="itinerary-title" className="text-xl font-semibold">
+        날짜별 일정
+      </h2>
+
+      {error && (
+        <p role="alert" className="mt-3">
+          {error}
+        </p>
+      )}
+      {days === null && !error && (
+        <p role="status" className="mt-3">
+          여행 날짜를 불러오는 중…
+        </p>
+      )}
+      {days?.length === 0 && <p className="mt-3">등록된 여행 날짜가 없어요.</p>}
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {days?.map((day) => (
+          <button
+            key={day.id}
+            type="button"
+            aria-pressed={day.id === activeDay?.id}
+            onClick={() => setSelectedDayId(day.id)}
+            className="rounded-lg border px-3 py-2 text-sm aria-pressed:bg-teal-800 aria-pressed:text-white"
+          >
+            {day.day_number}일차 · {day.date}
+          </button>
+        ))}
+      </div>
+
+      {activeDay && (
+        <DayItinerary
+          key={activeDay.id}
+          tripId={tripId}
+          dayId={activeDay.id}
+          places={places}
+        />
+      )}
+    </section>
+  );
+}
+
+function DayItinerary({
+  tripId,
+  dayId,
+  places,
+}: {
+  tripId: string;
+  dayId: string;
+  places: TripPlace[];
+}) {
+  const [items, setItems] = useState<ItineraryItem[] | null>(null);
+  const [error, setError] = useState("");
+  const [addError, setAddError] = useState("");
+  const [addingPlaceId, setAddingPlaceId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getItineraryItems(tripId, dayId, controller.signal)
+      .then(setItems)
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError("방문 일정을 불러오지 못했어요.");
+        }
+      });
+
+    return () => controller.abort();
+  }, [tripId, dayId]);
+
+  async function handleAddPlace(tripPlaceId: string) {
+    if (items === null || addingPlaceId !== null) return;
+
+    const nextOrder = Math.max(0, ...items.map((item) => item.order)) + 1;
+    setAddingPlaceId(tripPlaceId);
+    setAddError("");
+
+    try {
+      const newItem = await addItineraryItem(
+        tripId,
+        dayId,
+        tripPlaceId,
+        nextOrder,
+      );
+      setItems((current) => [...(current ?? []), newItem]);
+    } catch (error) {
+      setAddError(
+        error instanceof Error ? error.message : "일정에 추가하지 못했어요.",
+      );
+    } finally {
+      setAddingPlaceId(null);
+    }
+  }
+
+  if (error) return <p role="alert">{error}</p>;
+  if (items === null) return <p role="status">일정을 불러오는 중…</p>;
+
+  return (
+    <div className="mt-4 space-y-4">
+      {items.length === 0 ? (
+        <p>아직 방문 일정이 없어요.</p>
+      ) : (
+        <ol className="list-decimal space-y-2 pl-6">
+          {items.map((item) => (
+            <li key={item.id}>{item.place_name}</li>
+          ))}
+        </ol>
+      )}
+
+      {addError && <p role="alert">{addError}</p>}
+
+      {places.map((place) => (
+        <div key={place.id} className="flex items-center gap-3">
+          <span>{place.place_name}</span>
+          <button
+            type="button"
+            onClick={() => handleAddPlace(place.id)}
+            disabled={addingPlaceId !== null}
+            className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50"
+          >
+            {addingPlaceId === place.id ? "추가 중…" : "이날 일정에 추가"}
+          </button>
+        </div>
+      ))}
+    </div>
   );
 }
