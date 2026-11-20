@@ -366,19 +366,28 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
                   </p>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleGenerateDraft}
-                  disabled={
-                    generatingDraft ||
-                    !places?.length ||
-                    savingPlaceId !== null ||
-                    removingPlaceId !== null
-                  }
-                  className="w-full rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white hover:bg-teal-900 disabled:opacity-50"
-                >
-                  {generatingDraft ? "일정 여는 중…" : "일정 초안 만들기"}
-                </button>
+                {trip.has_itinerary ? (
+                  <Link
+                    href={`/trips/${tripId}/itinerary`}
+                    className="block rounded-xl bg-teal-800 px-4 py-3 text-center font-semibold text-white hover:bg-teal-900"
+                  >
+                    일정 편집으로 이동
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleGenerateDraft}
+                    disabled={
+                      generatingDraft ||
+                      !places?.length ||
+                      savingPlaceId !== null ||
+                      removingPlaceId !== null
+                    }
+                    className="w-full rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white hover:bg-teal-900 disabled:opacity-50"
+                  >
+                    {generatingDraft ? "일정 만드는 중…" : "일정 초안 만들기"}
+                  </button>
+                )}
               </>
             )}
           </footer>

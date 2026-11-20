@@ -161,6 +161,7 @@ type TripDetail = {
   start_date: string;
   end_date: string;
   destinations: { id: string; name_ko: string }[];
+  has_itinerary: boolean;
 };
 
 export async function getTrip(

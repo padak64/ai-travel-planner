@@ -13,7 +13,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import APIException
 from django.db import transaction, IntegrityError
-from django.db.models import Max
+from django.db.models import Exists, Max, OuterRef
 from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.contrib.gis.geos import Point
@@ -86,7 +86,11 @@ class TripViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Trip.objects.filter(user=self.request.user)
+        itinerary_items = ItineraryItem.objects.filter(day__trip_id=OuterRef("pk"))
+
+        return Trip.objects.filter(user=self.request.user).annotate(
+            has_itinerary=Exists(itinerary_items),
+        )
 
     @action(detail=True, methods=["post"], url_path="generate-draft")
     def generate_draft(self, request, pk=None):

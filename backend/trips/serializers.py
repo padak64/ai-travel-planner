@@ -57,6 +57,8 @@ class TripSerializer(serializers.ModelSerializer):
         allow_empty=False,
     )
 
+    has_itinerary = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Trip
         fields = [
@@ -69,6 +71,7 @@ class TripSerializer(serializers.ModelSerializer):
             "destination_ids",
             "destination_ids",
             "destinations",
+            "has_itinerary",
             "created_at",
             "updated_at",
         ]
