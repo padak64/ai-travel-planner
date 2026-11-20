@@ -45,6 +45,7 @@ from .services import (
     sync_trip_days,
     sync_itinerary_routes,
     reorder_itinerary_items,
+    generate_itinerary_draft,
 )
 
 
@@ -86,6 +87,15 @@ class TripViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Trip.objects.filter(user=self.request.user)
+
+    @action(detail=True, methods=["post"], url_path="generate-draft")
+    def generate_draft(self, request, pk=None):
+        created = generate_itinerary_draft(self.get_object())
+
+        return Response(
+            {"created": created},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
     @action(detail=True, methods=["get"], url_path="place-search")
     def place_search(self, request, pk=None):
@@ -325,8 +335,14 @@ class ItineraryItemViewSet(
             .order_by("order")
         )
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        day = self.get_day()
+        day = get_object_or_404(
+            TripDay.objects.select_for_update(),
+            pk=self.kwargs["day_id"],
+            trip_id=self.kwargs["trip_id"],
+            trip__user=self.request.user,
+        )
         trip_place = serializer.validated_data["trip_place"]
         order = serializer.validated_data["order"]
 

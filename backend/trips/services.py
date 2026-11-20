@@ -4,7 +4,14 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
-from .models import Trip, TripDay, ItineraryItem, ItineraryRoute, TripDestination
+from .models import (
+    Trip,
+    TripDay,
+    ItineraryItem,
+    ItineraryRoute,
+    TripDestination,
+    TripPlace,
+)
 
 
 @transaction.atomic
@@ -177,3 +184,58 @@ def reorder_itinerary_items(day: TripDay, item_ids: list):
     sync_itinerary_routes(day)
 
     return list(ItineraryItem.objects.filter(day=day).order_by("order"))
+
+
+@transaction.atomic
+def generate_itinerary_draft(trip: Trip) -> bool:
+    # 날짜 이동 API와 같은 PK 순서로 잠근다.
+    days = list(TripDay.objects.select_for_update().filter(trip=trip).order_by("pk"))
+    if not days:
+        raise DRFValidationError("여행 날짜가 없어요.")
+
+    if ItineraryItem.objects.filter(day__trip=trip).exists():
+        return False
+
+    places = list(
+        TripPlace.objects.filter(trip=trip)
+        .select_related("place")
+        .order_by("created_at", "pk")
+    )
+    if not places:
+        raise DRFValidationError("일정을 만들려면 장소를 먼저 담아 주세요.")
+
+    # 좌표가 있는 장소는 가까운 장소부터 이어 붙이고,
+    # 좌표가 없는 장소는 담은 순서대로 뒤에 붙인다.
+    remaining = [place for place in places if place.place.location is not None]
+    without_coordinates = [place for place in places if place.place.location is None]
+    ordered_places = []
+
+    if remaining:
+        ordered_places.append(remaining.pop(0))
+
+    while remaining:
+        previous = ordered_places[-1].place.location
+        nearest = min(
+            remaining,
+            key=lambda place: previous.distance(place.place.location),
+        )
+        remaining.remove(nearest)
+        ordered_places.append(nearest)
+
+    ordered_places.extend(without_coordinates)
+    days.sort(key=lambda day: day.day_number)
+    per_day, extra = divmod(len(ordered_places), len(days))
+
+    items = []
+    offset = 0
+    for index, day in enumerate(days):
+        count = per_day + (1 if index < extra else 0)
+        day_places = ordered_places[offset : offset + count]
+        items.extend(
+            ItineraryItem(day=day, trip_place=place, order=order)
+            for order, place in enumerate(day_places, start=1)
+        )
+        offset += count
+
+    ItineraryItem.objects.bulk_create(items)
+    return True
