@@ -23,7 +23,15 @@ type KakaoMaps = {
   }) => { setMap(map: KakaoMap | null): void };
 };
 
-export default function DayItineraryMap({ items }: { items: ItineraryItem[] }) {
+type MapItem = Pick<ItineraryItem, "place_name" | "latitude" | "longitude">;
+
+export default function DayItineraryMap({
+  items,
+  label = "이날의 방문 장소 지도",
+}: {
+  items: MapItem[];
+  label?: string;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [maps, setMaps] = useState<KakaoMaps | null>(null);
   const [error, setError] = useState("");
@@ -86,7 +94,7 @@ export default function DayItineraryMap({ items }: { items: ItineraryItem[] }) {
         onError={() => setError("카카오 지도를 불러오지 못했어요.")}
       />
       {error && <p role="alert">{error}</p>}
-      <div ref={containerRef} aria-label="이날의 방문 장소 지도" className="h-80 w-full" />
+      <div ref={containerRef} aria-label={label} className="h-full w-full" />
     </>
   );
 }

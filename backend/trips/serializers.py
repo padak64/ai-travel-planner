@@ -125,6 +125,17 @@ class TripPlaceSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    latitude = serializers.FloatField(
+        source="place.location.y",
+        read_only=True,
+        allow_null=True,
+    )
+    longitude = serializers.FloatField(
+        source="place.location.x",
+        read_only=True,
+        allow_null=True,
+    )
+
     kakao_place_id = serializers.CharField(
         source="place.kakao_place_id",
         read_only=True,
@@ -137,6 +148,8 @@ class TripPlaceSerializer(serializers.ModelSerializer):
             "id",
             "place",
             "place_name",
+            "latitude",
+            "longitude",
             "kakao_place_id",
             "created_at",
         ]

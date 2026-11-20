@@ -5,7 +5,6 @@ import { useState, type FormEvent } from "react";
 import { getCurrentAccount, login } from "@/lib/api";
 
 export default function LoginPage() {
-  const [accountEmail, setAccountEmail] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -14,13 +13,22 @@ export default function LoginPage() {
 
     const form = new FormData(event.currentTarget);
     setError("");
-    setAccountEmail("");
     setSubmitting(true);
 
     try {
       await login(String(form.get("email")), String(form.get("password")));
-      const account = await getCurrentAccount();
-      setAccountEmail(account.email);
+      await getCurrentAccount();
+
+      const next = new URLSearchParams(window.location.search).get("next");
+      const destination = new URL(next || "/", window.location.origin);
+
+      window.location.replace(
+        destination.origin === window.location.origin &&
+          destination.pathname !== "/login" &&
+          destination.pathname !== "/login/"
+          ? destination.href
+          : "/",
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
     } finally {
@@ -89,15 +97,6 @@ export default function LoginPage() {
             {submitting ? "로그인 중…" : "로그인"}
           </button>
         </form>
-
-        {accountEmail && (
-          <p
-            role="status"
-            className="mt-5 break-words rounded-xl bg-teal-50 px-4 py-3 text-sm text-teal-900"
-          >
-            {accountEmail} 계정으로 로그인했어요.
-          </p>
-        )}
       </section>
     </main>
   );

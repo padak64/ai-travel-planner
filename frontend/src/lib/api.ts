@@ -76,6 +76,22 @@ export async function login(email: string, password: string) {
   }
 }
 
+export async function logout(): Promise<void> {
+  const csrfToken = await getCsrfToken();
+
+  const response = await fetch(`${API_BASE_URL}/api/accounts/logout/`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "X-CSRFToken": csrfToken,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`로그아웃에 실패했어요. (${response.status})`);
+  }
+}
+
 export async function getCurrentAccount(): Promise<{
   id: string;
   email: string;
@@ -175,6 +191,8 @@ export type TripPlace = {
   place: string;
   place_name: string;
   kakao_place_id: string | null;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 export async function getTripPlaces(
@@ -286,6 +304,7 @@ export type ItineraryItem = {
   order: number;
   latitude: number | null;
   longitude: number | null;
+  trip_place: string;
 };
 
 export async function getTripDays(
@@ -429,4 +448,39 @@ export async function moveItineraryItem(
   }
 
   return null;
+}
+
+export async function getSessionAccount(
+  signal?: AbortSignal,
+): Promise<{ email: string } | null> {
+  const response = await fetch(`${API_BASE_URL}/api/accounts/current/`, {
+    credentials: "include",
+    cache: "no-store",
+    signal,
+  });
+
+  if (response.status === 401 || response.status === 403) return null;
+  if (!response.ok) throw new Error("로그인 상태를 확인하지 못했어요.");
+
+  return response.json();
+}
+
+export type TripSummary = Pick<
+  TripDetail,
+  "id" | "title" | "start_date" | "end_date"
+>;
+
+export async function getMyTrips(
+  signal?: AbortSignal,
+): Promise<TripSummary[] | null> {
+  const response = await fetch(`${API_BASE_URL}/api/trips/`, {
+    credentials: "include",
+    cache: "no-store",
+    signal,
+  });
+
+  if (response.status === 401 || response.status === 403) return null;
+  if (!response.ok) throw new Error("내 여행을 불러오지 못했어요.");
+
+  return response.json();
 }

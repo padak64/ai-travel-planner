@@ -1,0 +1,455 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import DayItineraryMap from "@/components/DayItineraryMap";
+import {
+  getTripDays,
+  getItineraryItems,
+  addItineraryItem,
+  removeItineraryItem,
+  reorderItineraryItems,
+  moveItineraryItem,
+  type TripDay,
+  type TripPlace,
+  type ItineraryItem,
+  
+} from "@/lib/api";
+
+type PlaceFilter = "all" | "selected-day" | "whole-trip";
+
+export default function TripItinerary({
+  tripId,
+  places,
+  mapContainer,
+}: {
+  tripId: string;
+  places: TripPlace[];
+  mapContainer: HTMLDivElement | null;
+}) {
+  const [days, setDays] = useState<TripDay[] | null>(null);
+  const [selectedDayId, setSelectedDayId] = useState("");
+  const [error, setError] = useState("");
+  const [placeFilter, setPlaceFilter] = useState<PlaceFilter>("all");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getTripDays(tripId, controller.signal)
+      .then(setDays)
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError("여행 날짜를 불러오지 못했어요.");
+        }
+      });
+
+    return () => controller.abort();
+  }, [tripId]);
+
+  const activeDay = days?.find((day) => day.id === selectedDayId) ?? days?.[0];
+
+  return (
+    <section aria-labelledby="itinerary-title" className="mt-8">
+      <h2 id="itinerary-title" className="text-xl font-semibold">
+        날짜별 일정
+      </h2>
+
+      {error && (
+        <p role="alert" className="mt-3">
+          {error}
+        </p>
+      )}
+      {days === null && !error && (
+        <p role="status" className="mt-3">
+          여행 날짜를 불러오는 중…
+        </p>
+      )}
+      {days?.length === 0 && <p className="mt-3">등록된 여행 날짜가 없어요.</p>}
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {days?.map((day) => (
+          <button
+            key={day.id}
+            type="button"
+            aria-pressed={day.id === activeDay?.id}
+            onClick={() => setSelectedDayId(day.id)}
+            className="rounded-lg border px-3 py-2 text-sm aria-pressed:bg-teal-800 aria-pressed:text-white"
+          >
+            {day.day_number}일차 · {day.date}
+          </button>
+        ))}
+      </div>
+
+      {activeDay && (
+        <DayItinerary
+          key={activeDay.id}
+          tripId={tripId}
+          dayId={activeDay.id}
+          places={places}
+          mapContainer={mapContainer}
+          days={days ?? []}
+          placeFilter={placeFilter}
+          onPlaceFilterChange={setPlaceFilter}
+        />
+      )}
+    </section>
+  );
+}
+
+function DayItinerary({
+  tripId,
+  dayId,
+  places,
+  mapContainer,
+  days,
+  placeFilter, 
+  onPlaceFilterChange,
+}: {
+  tripId: string;
+  dayId: string;
+  places: TripPlace[];
+  mapContainer: HTMLDivElement | null;
+  days: TripDay[];
+  placeFilter: PlaceFilter;
+  onPlaceFilterChange: (filter: PlaceFilter) => void;
+}) {
+  const [items, setItems] = useState<ItineraryItem[] | null>(null);
+  const [error, setError] = useState("");
+  const [addError, setAddError] = useState("");
+  const [addingPlaceId, setAddingPlaceId] = useState<string | null>(null);
+
+  const [removingItemId, setRemovingItemId] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState("");
+
+  const [reordering, setReordering] = useState(false);
+  const [reorderError, setReorderError] = useState("");
+
+  const [movingItemId, setMovingItemId] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    getItineraryItems(tripId, dayId, controller.signal)
+      .then(setItems)
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError("방문 일정을 불러오지 못했어요.");
+        }
+      });
+
+    return () => controller.abort();
+  }, [tripId, dayId]);
+
+  async function handleAddPlace(tripPlaceId: string) {
+    if (items === null || isEditing) return;
+
+    const nextOrder = Math.max(0, ...items.map((item) => item.order)) + 1;
+    setAddingPlaceId(tripPlaceId);
+    setAddError("");
+
+    try {
+      const newItem = await addItineraryItem(
+        tripId,
+        dayId,
+        tripPlaceId,
+        nextOrder,
+      );
+      setItems((current) => [...(current ?? []), newItem]);
+    } catch (error) {
+      setAddError(
+        error instanceof Error ? error.message : "일정에 추가하지 못했어요.",
+      );
+    } finally {
+      setAddingPlaceId(null);
+    }
+  }
+
+  async function handleRemoveItem(itemId: string) {
+    if (isEditing) return;
+
+    setRemovingItemId(itemId);
+    setRemoveError("");
+
+    try {
+      await removeItineraryItem(tripId, dayId, itemId);
+      setItems((current) => current?.filter((item) => item.id !== itemId) ?? null);
+    } catch (error) {
+      setRemoveError(
+        error instanceof Error ? error.message : "방문 일정을 빼지 못했어요.",
+      );
+    } finally {
+      setRemovingItemId(null);
+    }
+  }
+
+  const [otherDaysResult, setOtherDaysResult] = useState<{
+    forItems: ItineraryItem[];
+    placeIds: Set<string> | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (placeFilter !== "whole-trip" || items === null) return;
+
+    const controller = new AbortController();
+
+    Promise.all(
+      days
+        .filter((day) => day.id !== dayId)
+        .map((day) => getItineraryItems(tripId, day.id, controller.signal)),
+    )
+      .then((lists) => {
+        if (controller.signal.aborted) return;
+        setOtherDaysResult({
+          forItems: items,
+          placeIds: new Set(lists.flat().map((item) => item.trip_place)),
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setOtherDaysResult({ forItems: items, placeIds: null });
+      });
+
+    return () => controller.abort();
+  }, [placeFilter, items, days, dayId, tripId]);
+
+  const selectedDayPlaceIds = new Set((items ?? []).map((item) => item.trip_place));
+  const wholeTripResult =
+    otherDaysResult?.forItems === items ? otherDaysResult : null;
+
+  const visiblePlaces = places.filter((place) => {
+    if (placeFilter === "all") return true;
+    if (selectedDayPlaceIds.has(place.id)) return false;
+    if (placeFilter === "selected-day") return true;
+
+    return wholeTripResult?.placeIds?.has(place.id) === false;
+  });
+
+  if (error) return <p role="alert">{error}</p>;
+  if (items === null) return <p role="status">일정을 불러오는 중…</p>;
+
+  const isEditing =
+    addingPlaceId !== null ||
+    removingItemId !== null ||
+    reordering ||
+    movingItemId !== null;
+
+  async function handleMoveItem(index: number, direction: -1 | 1) {
+    if (items === null || isEditing) return;
+
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= items.length) return;
+
+    const itemIds = items.map((item) => item.id);
+    [itemIds[index], itemIds[nextIndex]] = [itemIds[nextIndex], itemIds[index]];
+
+    setReordering(true);
+    setReorderError("");
+
+    try {
+      const updatedItems = await reorderItineraryItems(tripId, dayId, itemIds);
+      setItems(updatedItems);
+    } catch (error) {
+      setReorderError(
+        error instanceof Error ? error.message : "방문 순서를 바꾸지 못했어요.",
+      );
+    } finally {
+      setReordering(false);
+    }
+  }
+
+  const targetDays = days.filter((day) => day.id !== dayId);
+
+  async function handleChangeVisitDay(itemId: string, targetDayId: string) {
+    if (isEditing || !targetDayId) return;
+
+    setMovingItemId(itemId);
+    setMoveError("");
+
+    try {
+      const warning = await moveItineraryItem(tripId, dayId, itemId, targetDayId);
+      if (warning !== null) {
+        if (!window.confirm(warning)) return;
+
+        const retryWarning = await moveItineraryItem(
+          tripId,
+          dayId,
+          itemId,
+          targetDayId,
+          true,
+        );
+
+        if (retryWarning !== null) throw new Error(retryWarning);
+      }
+      setItems((current) =>
+        current?.filter((item) => item.id !== itemId) ?? null,
+      );
+    } catch (error) {
+      setMoveError(
+        error instanceof Error ? error.message : "방문 날짜를 옮기지 못했어요.",
+      );
+    } finally {
+      setMovingItemId(null);
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-4">
+      {items.length === 0 ? (
+        <p>아직 방문 일정이 없어요.</p>
+      ) : (
+        <ol className="mt-4 list-none space-y-2 p-0">
+          {items.map((item, index) => (
+            <li key={item.id} className="rounded-xl border border-slate-200 bg-white px-3 py-3">
+              <details
+                  className="group relative"
+                  onToggle={(event) => {
+                    const editMenu = event.currentTarget;
+                    if (event.target !== editMenu || editMenu.open) return;
+
+                    const dateMenu = editMenu.querySelector<HTMLDetailsElement>(
+                      "details[data-move-day]",
+                    );
+
+                    if (dateMenu) dateMenu.open = false;
+                  }}
+                >
+                <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+                  <span
+                    aria-hidden="true"
+                    className="inline-grid size-8 shrink-0 place-items-center rounded-full bg-teal-800 text-sm font-semibold text-white"
+                  >
+                    {index + 1}
+                  </span>
+                  <span className="min-w-0 flex-1 font-semibold">{item.place_name}</span>
+                  <span className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-sm">
+                    편집 <span aria-hidden="true" className="inline-block group-open:rotate-180">▾</span>
+                  </span>
+                </summary>
+
+                <div className="absolute right-0 top-full z-20 mt-2 w-48 max-w-full rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+                  <div className="grid gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleMoveItem(index, -1)}
+                      disabled={isEditing || index === 0}
+                      className="w-full px-3 py-2 text-left text-sm"
+                    >
+                      위로
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMoveItem(index, 1)}
+                      disabled={isEditing || index === items.length - 1}
+                      className="w-full px-3 py-2 text-left text-sm"
+                    >
+                      아래로
+                    </button>
+                    {targetDays.length > 0 && (
+                      <details data-move-day className="group/move-day relative">
+                        <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
+                          <span>{movingItemId === item.id ? "옮기는 중…" : "날짜 옮기기"}</span>
+                          <span
+                            aria-hidden="true"
+                            className="inline-block transition-transform group-open/move-day:rotate-180"
+                          >
+                            ▾
+                          </span>
+                        </summary>
+
+                        <div className="mt-1 max-h-52 overflow-y-auto border-t border-slate-200 pt-1 pl-2">
+                          {targetDays.map((day) => (
+                            <button
+                              key={day.id}
+                              type="button"
+                              disabled={isEditing}
+                              onClick={() => void handleChangeVisitDay(item.id, day.id)}
+                              className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-teal-50 disabled:opacity-50"
+                            >
+                              {day.day_number}일차 · {day.date}
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(item.id)}
+                      disabled={isEditing}
+                      className="w-full px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
+                    >
+                      {removingItemId === item.id ? "빼는 중…" : "일정에서 빼기"}
+                    </button>
+                  </div>
+                </div>
+              </details>
+            </li>
+          ))}
+          {mapContainer &&
+            createPortal(<DayItineraryMap items={items} />, mapContainer)}
+        </ol>
+      )}
+
+      {addError && <p role="alert">{addError}</p>}
+      {removeError && <p role="alert">{removeError}</p>}
+      {reorderError && <p role="alert">{reorderError}</p>}
+      {moveError && <p role="alert">{moveError}</p>}
+
+      <div className="mb-3 mt-6 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-lg font-semibold">담아둔 장소</h3>
+
+        <select
+          aria-label="담아둔 장소 필터"
+          value={placeFilter}
+          onChange={(event) =>
+            onPlaceFilterChange(event.target.value as PlaceFilter)
+          }
+          className="max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+        >
+          <option value="all">모든 장소</option>
+          <option value="selected-day">이날 일정에 없는 장소</option>
+          <option value="whole-trip">어느 날에도 배치되지 않은 장소</option>
+        </select>
+      </div>
+
+      {placeFilter === "whole-trip" && !wholeTripResult && (
+        <p role="status" className="text-sm text-slate-600">
+          전체 일정을 불러오는 중…
+        </p>
+      )}
+      {placeFilter === "whole-trip" && wholeTripResult?.placeIds === null && (
+        <p role="alert" className="text-sm text-red-700">
+          전체 일정을 불러오지 못했어요. 다른 필터를 선택한 뒤 다시 시도해 주세요.
+        </p>
+      )}
+      {visiblePlaces.length === 0 &&
+        (placeFilter !== "whole-trip" || wholeTripResult?.placeIds) && (
+          <p className="text-sm text-slate-600">표시할 장소가 없어요.</p>
+        )}
+
+      {visiblePlaces.map((place) => (
+        <div
+          key={place.id}
+          className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3"
+        >
+          <span className="min-w-0 flex-1 font-medium">
+            {place.place_name}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => handleAddPlace(place.id)}
+            disabled={isEditing}
+            className="shrink-0 rounded-lg border border-teal-700 px-3 py-2 text-sm font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-50"
+          >
+            {addingPlaceId === place.id
+              ? "추가 중…"
+              : selectedDayPlaceIds.has(place.id)
+                ? "한 번 더 추가"
+                : "이날 추가"}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
