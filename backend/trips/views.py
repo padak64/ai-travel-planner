@@ -481,6 +481,16 @@ class ItineraryRouteViewSet(viewsets.GenericViewSet):
             {
                 "route_count": len(routes),
                 "message": "이동 구간이 동기화되었습니다.",
+                "routes": [
+                    {
+                        "id": str(route.pk),
+                        "from_item": str(route.from_item_id),
+                        "to_item": str(route.to_item_id),
+                        "transport_mode": route.transport_mode,
+                        "transport_mode_label": route.get_transport_mode_display(),
+                    }
+                    for route in routes
+                ],
             }
         )
 

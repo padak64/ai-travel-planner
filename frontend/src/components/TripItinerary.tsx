@@ -13,7 +13,8 @@ import {
   type TripDay,
   type TripPlace,
   type ItineraryItem,
-  
+  syncItineraryRoutes,
+  type ItineraryRoute,
 } from "@/lib/api";
 
 type PlaceFilter = "all" | "selected-day" | "whole-trip";
@@ -225,6 +226,52 @@ function DayItinerary({
     return wholeTripResult?.placeIds?.has(place.id) === false;
   });
 
+  const [routeResult, setRouteResult] = useState<{
+    forItems: ItineraryItem[];
+    routes: ItineraryRoute[];
+    error: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!items || items.length < 2) return;
+
+    const controller = new AbortController();
+
+    syncItineraryRoutes(tripId, dayId, controller.signal)
+      .then((routes) => {
+        if (!controller.signal.aborted) {
+          setRouteResult({ forItems: items, routes, error: false });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setRouteResult({ forItems: items, routes: [], error: true });
+        }
+      });
+
+    return () => controller.abort();
+  }, [tripId, dayId, items]);
+
+  useEffect(() => {
+    function closeEditMenusOnOutsideClick(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+
+      document
+        .querySelectorAll<HTMLDetailsElement>(
+          "details[data-itinerary-edit-menu][open]",
+        )
+        .forEach((menu) => {
+          if (!menu.contains(target)) menu.open = false;
+        });
+    }
+
+    document.addEventListener("pointerdown", closeEditMenusOnOutsideClick);
+    return () => {
+      document.removeEventListener("pointerdown", closeEditMenusOnOutsideClick);
+    };
+  }, []);
+
   if (error) return <p role="alert">{error}</p>;
   if (items === null) return <p role="status">일정을 불러오는 중…</p>;
 
@@ -295,13 +342,29 @@ function DayItinerary({
 
   return (
     <div className="mt-4 space-y-4">
+      {routeResult?.forItems === items && routeResult?.error && (
+        <p role="status" className="mt-3 text-sm text-slate-600">
+          이동 구간을 불러오지 못했어요.
+        </p>
+      )}
       {items.length === 0 ? (
         <p>아직 방문 일정이 없어요.</p>
       ) : (
         <ol className="mt-4 list-none space-y-2 p-0">
-          {items.map((item, index) => (
+          {items.map((item, index) => {
+            const nextItem = items[index + 1];
+            const route =
+              nextItem && routeResult?.forItems === items
+                ? routeResult.routes.find(
+                    (segment) =>
+                      segment.from_item === item.id && segment.to_item === nextItem.id,
+                  )
+                : undefined;
+
+            return (
             <li key={item.id} className="rounded-xl border border-slate-200 bg-white px-3 py-3">
               <details
+                  data-itinerary-edit-menu
                   className="group relative"
                   onToggle={(event) => {
                     const editMenu = event.currentTarget;
@@ -331,7 +394,14 @@ function DayItinerary({
                   <div className="grid gap-1">
                     <button
                       type="button"
-                      onClick={() => handleMoveItem(index, -1)}
+                      onClick={(event) => {
+                        const menu = event.currentTarget.closest<HTMLDetailsElement>(
+                          "details[data-itinerary-edit-menu]",
+                        );
+                        if (menu) menu.open = false;
+
+                        void handleMoveItem(index, -1);
+                      }}
                       disabled={isEditing || index === 0}
                       className="w-full px-3 py-2 text-left text-sm"
                     >
@@ -339,7 +409,14 @@ function DayItinerary({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleMoveItem(index, 1)}
+                      onClick={(event) => {
+                        const menu = event.currentTarget.closest<HTMLDetailsElement>(
+                          "details[data-itinerary-edit-menu]",
+                        );
+                        if (menu) menu.open = false;
+
+                        void handleMoveItem(index, 1);
+                      }}
                       disabled={isEditing || index === items.length - 1}
                       className="w-full px-3 py-2 text-left text-sm"
                     >
@@ -383,8 +460,13 @@ function DayItinerary({
                   </div>
                 </div>
               </details>
+              {route && (
+                <p className="mt-2 border-t border-slate-100 pt-2 text-sm text-slate-600">
+                  ↓ 다음 장소까지 · {route.transport_mode_label}
+                </p>
+              )}
             </li>
-          ))}
+          ); })}
           {mapContainer &&
             createPortal(<DayItineraryMap items={items} />, mapContainer)}
         </ol>
