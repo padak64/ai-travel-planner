@@ -261,6 +261,21 @@ class TripViewSet(viewsets.ModelViewSet):
         if new_end_date > old_end_date:
             sync_trip_days(trip)
 
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        trip = Trip.objects.select_for_update().get(pk=instance.pk)
+
+        # 일정 추가·이동과 겹치지 않도록 날짜를 먼저 잠근다.
+        day_ids = list(
+            TripDay.objects.select_for_update()
+            .filter(trip=trip)
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+
+        ItineraryItem.objects.filter(day_id__in=day_ids).delete()
+        trip.delete()
+
 
 class TripPlaceInUse(APIException):
     status_code = status.HTTP_409_CONFLICT

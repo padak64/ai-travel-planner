@@ -501,3 +501,20 @@ export async function getMyTrips(
 
   return response.json();
 }
+
+export async function deleteTrip(tripId: string): Promise<void> {
+  const csrfToken = await getCsrfToken();
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${encodeURIComponent(tripId)}/`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: { "X-CSRFToken": csrfToken },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`여행을 삭제하지 못했어요. (${response.status})`);
+  }
+}
