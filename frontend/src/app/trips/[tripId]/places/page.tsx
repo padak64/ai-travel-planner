@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 
 import {
   getTrip,
@@ -11,6 +11,7 @@ import {
   type PlaceSearchResult,
   saveTripPlace,
   removeTripPlace,
+  generateItineraryDraft,
 } from "@/lib/api";
 import DayItineraryMap from "@/components/DayItineraryMap";
 import SiteHeader from "@/components/SiteHeader";
@@ -43,6 +44,10 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
 
   const [removingPlaceId, setRemovingPlaceId] = useState<string | null>(null);
   const [removePlaceError, setRemovePlaceError] = useState("");
+
+  const router = useRouter();
+  const [generatingDraft, setGeneratingDraft] = useState(false);
+  const [draftError, setDraftError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -160,6 +165,21 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
       );
     } finally {
       setRemovingPlaceId(null);
+    }
+  }
+
+  async function handleGenerateDraft() {
+    setGeneratingDraft(true);
+    setDraftError("");
+
+    try {
+      await generateItineraryDraft(tripId);
+      router.push(`/trips/${tripId}/itinerary`);
+    } catch (error) {
+      setDraftError(
+        error instanceof Error ? error.message : "일정 초안을 만들지 못했어요.",
+      );
+      setGeneratingDraft(false);
     }
   }
 
@@ -339,12 +359,27 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
           </div>
           <footer className="shrink-0 border-t border-slate-200 bg-white pt-4">
             {trip && (
-              <Link
-                href={`/trips/${tripId}/itinerary`}
-                className="block rounded-xl bg-teal-800 px-4 py-3 text-center font-semibold text-white hover:bg-teal-900"
-              >
-                일정 편집으로 이동
-              </Link>
+              <>
+                {draftError && (
+                  <p role="alert" className="mb-2 text-sm text-red-700">
+                    {draftError}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleGenerateDraft}
+                  disabled={
+                    generatingDraft ||
+                    !places?.length ||
+                    savingPlaceId !== null ||
+                    removingPlaceId !== null
+                  }
+                  className="w-full rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white hover:bg-teal-900 disabled:opacity-50"
+                >
+                  {generatingDraft ? "일정 여는 중…" : "일정 초안 만들기"}
+                </button>
+              </>
             )}
           </footer>
         </section>

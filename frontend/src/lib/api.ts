@@ -269,6 +269,23 @@ export async function saveTripPlace(
   return response.json();
 }
 
+export async function generateItineraryDraft(tripId: string): Promise<void> {
+  const csrfToken = await getCsrfToken();
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${encodeURIComponent(tripId)}/generate-draft/`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-CSRFToken": csrfToken },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`일정 초안을 만들지 못했어요. (${response.status})`);
+  }
+}
+
 export async function removeTripPlace(
   tripId: string,
   tripPlaceId: string,
