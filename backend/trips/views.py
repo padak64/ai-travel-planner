@@ -6,7 +6,7 @@ from urllib.request import Request, urlopen
 from uuid import UUID
 
 
-from rest_framework import viewsets, mixins, status, viewsets
+from rest_framework import viewsets, mixins, status, viewsets, serializers
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.exceptions import ValidationError
 from rest_framework.decorators import action
@@ -39,6 +39,7 @@ from .serializers import (
     ItineraryRouteUpdateSerializer,
     CountrySerializer,
     DestinationSerializer,
+    GenerateDraftSerializer,
 )
 from .services import (
     create_trip,
@@ -47,6 +48,7 @@ from .services import (
     reorder_itinerary_items,
     generate_itinerary_draft,
 )
+from .scheduling import FixedStartConflict, calculate_day_timeline
 
 
 class CountryViewSet(viewsets.ReadOnlyModelViewSet):
@@ -94,7 +96,14 @@ class TripViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="generate-draft")
     def generate_draft(self, request, pk=None):
-        created = generate_itinerary_draft(self.get_object())
+        trip = self.get_object()
+        serializer = GenerateDraftSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        created = generate_itinerary_draft(
+            trip,
+            reservation=serializer.validated_data.get("reservation"),
+        )
 
         return Response(
             {"created": created},
@@ -352,6 +361,96 @@ class ItineraryItemViewSet(
             ItineraryItem.objects.filter(day=day)
             .select_related("trip_place__place")
             .order_by("order")
+        )
+
+    def timeline_preview(self, request, *args, **kwargs):
+        items = list(self.get_queryset())
+        start_time = serializers.TimeField(input_formats=["%H:%M"]).run_validation(
+            request.query_params.get("start_time")
+        )
+
+        item_ids = [item.pk for item in items]
+        route_durations = {
+            (from_id, to_id): duration
+            for from_id, to_id, duration in ItineraryRoute.objects.filter(
+                from_item_id__in=item_ids,
+                to_item_id__in=item_ids,
+            ).values_list("from_item_id", "to_item_id", "duration_minutes")
+        }
+
+        stays = []
+        travel = []
+        fixed_starts = {}
+        estimated_stays = []
+        estimated_travel = []
+
+        for index, item in enumerate(items):
+            duration = item.duration_minutes
+            estimated_stays.append(duration is None)
+            stays.append(60 if duration is None else duration)
+
+            if item.time_mode == ItineraryItem.TimeMode.FIXED:
+                if item.start_time is None:
+                    raise ValidationError(
+                        {
+                            "detail": f"{item.trip_place.place.name}의 예약 시각이 비어 있어요."
+                        }
+                    )
+                fixed_starts[index] = item.start_time.hour * 60 + item.start_time.minute
+
+            if index + 1 < len(items):
+                duration = route_durations.get((item.pk, items[index + 1].pk))
+                estimated_travel.append(duration is None)
+                travel.append(20 if duration is None else duration)
+
+        try:
+            timeline = calculate_day_timeline(
+                start_time.hour * 60 + start_time.minute,
+                stays,
+                travel,
+                fixed_start_minutes=fixed_starts,
+            )
+        except FixedStartConflict as error:
+            item = items[error.visit_index]
+            return Response(
+                {
+                    "code": "fixed_start_conflict",
+                    "item_id": str(item.pk),
+                    "delay_minutes": error.delay_minutes,
+                    "detail": (
+                        f"{item.trip_place.place.name} 예약에 "
+                        f"{error.delay_minutes}분 늦어요."
+                    ),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except ValueError as error:
+            raise ValidationError({"detail": str(error)}) from error
+
+        visits = []
+        for index, (item, (arrival, departure)) in enumerate(zip(items, timeline)):
+            visits.append(
+                {
+                    "item_id": str(item.pk),
+                    "place_name": item.trip_place.place.name,
+                    "start_minute": arrival,
+                    "end_minute": departure,
+                    "is_fixed": index in fixed_starts,
+                    "stay_is_estimated": estimated_stays[index],
+                    "travel_minutes_to_next": travel[index]
+                    if index < len(travel)
+                    else None,
+                    "travel_to_next_is_estimated": (
+                        estimated_travel[index] if index < len(travel) else None
+                    ),
+                }
+            )
+
+        return Response(
+            {
+                "visits": visits,
+                "end_minute": timeline[-1][1] if timeline else None,
+            }
         )
 
     @transaction.atomic

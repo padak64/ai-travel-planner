@@ -187,7 +187,7 @@ def reorder_itinerary_items(day: TripDay, item_ids: list):
 
 
 @transaction.atomic
-def generate_itinerary_draft(trip: Trip) -> bool:
+def generate_itinerary_draft(trip: Trip, *, reservation=None) -> bool:
     # 날짜 이동 API와 같은 PK 순서로 잠근다.
     days = list(TripDay.objects.select_for_update().filter(trip=trip).order_by("pk"))
     if not days:
@@ -203,6 +203,26 @@ def generate_itinerary_draft(trip: Trip) -> bool:
     )
     if not places:
         raise DRFValidationError("일정을 만들려면 장소를 먼저 담아 주세요.")
+
+    reserved_place = None
+    reserved_day = None
+
+    if reservation is not None:
+        reserved_place = next(
+            (place for place in places if place.pk == reservation["trip_place_id"]),
+            None,
+        )
+        reserved_day = next(
+            (day for day in days if day.date == reservation["date"]),
+            None,
+        )
+
+        if reserved_place is None:
+            raise DRFValidationError({"detail": "이 여행에 담은 장소를 선택해 주세요."})
+        if reserved_day is None:
+            raise DRFValidationError({"detail": "여행 기간 안의 날짜를 선택해 주세요."})
+
+        places.remove(reserved_place)
 
     # 좌표가 있는 장소는 가까운 장소부터 이어 붙이고,
     # 좌표가 없는 장소는 담은 순서대로 뒤에 붙인다.
@@ -224,18 +244,41 @@ def generate_itinerary_draft(trip: Trip) -> bool:
 
     ordered_places.extend(without_coordinates)
     days.sort(key=lambda day: day.day_number)
-    per_day, extra = divmod(len(ordered_places), len(days))
+    total_places = len(ordered_places) + int(reserved_place is not None)
+    per_day, extra = divmod(total_places, len(days))
+    day_counts = [per_day + int(index < extra) for index in range(len(days))]
+
+    if reserved_day is not None:
+        reserved_index = days.index(reserved_day)
+        if day_counts[reserved_index] == 0:
+            donor_index = day_counts.index(max(day_counts))
+            day_counts[donor_index] -= 1
+            day_counts[reserved_index] += 1
 
     items = []
     offset = 0
-    for index, day in enumerate(days):
-        count = per_day + (1 if index < extra else 0)
-        day_places = ordered_places[offset : offset + count]
+
+    for day, count in zip(days, day_counts):
+        has_reservation = day == reserved_day
+
+        if has_reservation:
+            items.append(
+                ItineraryItem(
+                    day=day,
+                    trip_place=reserved_place,
+                    order=1,
+                    time_mode=ItineraryItem.TimeMode.FIXED,
+                    start_time=reservation["start_time"],
+                )
+            )
+
+        flexible_count = count - int(has_reservation)
+        day_places = ordered_places[offset : offset + flexible_count]
         items.extend(
             ItineraryItem(day=day, trip_place=place, order=order)
-            for order, place in enumerate(day_places, start=1)
+            for order, place in enumerate(day_places, start=1 + int(has_reservation))
         )
-        offset += count
+        offset += flexible_count
 
     ItineraryItem.objects.bulk_create(items)
     return True

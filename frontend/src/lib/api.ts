@@ -270,20 +270,37 @@ export async function saveTripPlace(
   return response.json();
 }
 
-export async function generateItineraryDraft(tripId: string): Promise<void> {
-  const csrfToken = await getCsrfToken();
+export type DraftReservation = {
+  trip_place_id: string;
+  date: string;
+  start_time: string;
+};
 
+export async function generateItineraryDraft(
+  tripId: string,
+  reservation?: DraftReservation,
+): Promise<void> {
+  const csrfToken = await getCsrfToken();
   const response = await fetch(
     `${API_BASE_URL}/api/trips/${encodeURIComponent(tripId)}/generate-draft/`,
     {
       method: "POST",
       credentials: "include",
-      headers: { "X-CSRFToken": csrfToken },
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify(reservation ? { reservation } : {}),
     },
   );
 
   if (!response.ok) {
-    throw new Error(`일정 초안을 만들지 못했어요. (${response.status})`);
+    const body = await response.json().catch(() => null);
+    throw new Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : `일정 초안을 만들지 못했어요. (${response.status})`,
+    );
   }
 }
 
@@ -323,6 +340,8 @@ export type ItineraryItem = {
   latitude: number | null;
   longitude: number | null;
   trip_place: string;
+  start_time: string | null;
+  time_mode: "auto" | "preferred" | "fixed";
 };
 
 export async function getTripDays(
@@ -349,6 +368,43 @@ export async function getItineraryItems(
   );
 
   if (!response.ok) throw new Error("방문 일정을 불러오지 못했어요.");
+  return response.json();
+}
+
+export type TimelinePreview = {
+  visits: {
+    item_id: string;
+    place_name: string;
+    start_minute: number;
+    end_minute: number;
+    is_fixed: boolean;
+    stay_is_estimated: boolean;
+    travel_minutes_to_next: number | null;
+    travel_to_next_is_estimated: boolean | null;
+  }[];
+  end_minute: number | null;
+};
+
+export async function getTimelinePreview(
+  tripId: string,
+  dayId: string,
+  startTime: string,
+): Promise<TimelinePreview> {
+  const query = new URLSearchParams({ start_time: startTime });
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/timeline-preview/?${query}`,
+    { credentials: "include", cache: "no-store" },
+  );
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : "시간표를 계산하지 못했어요.",
+    );
+  }
+
   return response.json();
 }
 

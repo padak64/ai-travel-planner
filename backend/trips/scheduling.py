@@ -1,3 +1,12 @@
+class FixedStartConflict(ValueError):
+    def __init__(self, visit_index: int, delay_minutes: int):
+        self.visit_index = visit_index
+        self.delay_minutes = delay_minutes
+        super().__init__(
+            f"{visit_index + 1}번째 방문의 예약 시각에 {delay_minutes}분 늦어요."
+        )
+
+
 def calculate_day_timeline(
     start_minute: int,
     stay_minutes: list[int],
@@ -31,10 +40,7 @@ def calculate_day_timeline(
         fixed_start = fixed_starts.get(index)
         if fixed_start is not None:
             if arrival > fixed_start:
-                delay = arrival - fixed_start
-                raise ValueError(
-                    f"{index + 1}번째 방문의 예약 시각에 {delay}분 늦어요."
-                )
+                raise FixedStartConflict(index, arrival - fixed_start)
             arrival = fixed_start
 
         departure = arrival + stay

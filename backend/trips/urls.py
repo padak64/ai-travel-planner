@@ -71,6 +71,11 @@ urlpatterns = [
         name="itinerary-item-move",
     ),
     path(
+        "<uuid:trip_id>/days/<uuid:day_id>/timeline-preview/",
+        ItineraryItemViewSet.as_view({"get": "timeline_preview"}),
+        name="itinerary-timeline-preview",
+    ),
+    path(
         "<uuid:trip_id>/places/",
         trip_place_list,
         name="trip-place-list",

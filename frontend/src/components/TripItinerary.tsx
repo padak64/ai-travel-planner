@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import DayItineraryMap from "@/components/DayItineraryMap";
 import {
@@ -16,6 +16,8 @@ import {
   syncItineraryRoutes,
   type ItineraryRoute,
   updateRouteTransport,
+  getTimelinePreview,
+  type TimelinePreview,
 } from "@/lib/api";
 
 type PlaceFilter = "all" | "selected-day" | "whole-trip";
@@ -382,6 +384,19 @@ function DayItinerary({
 
   return (
     <div className="mt-4 space-y-4">
+      {items.length > 0 && (
+        <DayTimelinePreview
+          key={JSON.stringify([
+            items.map((item) => item.id),
+            routeResult?.forItems === items
+              ? routeResult.routes.map((route) => [route.id, route.transport_mode])
+              : [],
+          ])}
+          tripId={tripId}
+          dayId={dayId}
+          isEditing={isEditing}
+        />
+      )}
       {routeResult?.forItems === items && routeResult?.error && (
         <p role="status" className="mt-3 text-sm text-slate-600">
           이동 구간을 불러오지 못했어요.
@@ -418,11 +433,17 @@ function DayItinerary({
                   }}
                 >
                 <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
-                  <span
-                    aria-hidden="true"
-                    className="inline-grid size-8 shrink-0 place-items-center rounded-full bg-teal-800 text-sm font-semibold text-white"
-                  >
-                    {index + 1}
+                  <span className="min-w-16 shrink-0 text-sm tabular-nums">
+                    {item.time_mode === "fixed" && item.start_time ? (
+                      <>
+                        <span className="block font-semibold text-teal-800">
+                          {item.start_time.slice(0, 5)}
+                        </span>
+                        <span className="block text-xs text-slate-600">예약 고정</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-500">시간 미정</span>
+                    )}
                   </span>
                   <span className="min-w-0 flex-1 font-semibold">{item.place_name}</span>
                   <span className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-sm">
@@ -593,5 +614,119 @@ function DayItinerary({
         </div>
       ))}
     </div>
+  );
+}
+
+function formatTimelineMinute(minute: number) {
+  const dayOffset = Math.floor(minute / 1440);
+  const hour = String(Math.floor((minute % 1440) / 60)).padStart(2, "0");
+  const minutes = String(minute % 60).padStart(2, "0");
+  const clock = `${hour}:${minutes}`;
+
+  return dayOffset > 0 ? `+${dayOffset}일 ${clock}` : clock;
+}
+
+function DayTimelinePreview({
+  tripId,
+  dayId,
+  isEditing,
+}: {
+  tripId: string;
+  dayId: string;
+  isEditing: boolean;
+}) {
+  const [startTime, setStartTime] = useState("10:00");
+  const [preview, setPreview] = useState<TimelinePreview | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading || isEditing || !startTime) return;
+
+    setLoading(true);
+    setPreview(null);
+    setError("");
+
+    try {
+      setPreview(await getTimelinePreview(tripId, dayId, startTime));
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : "시간표를 계산하지 못했어요.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl border border-slate-200 p-4">
+      <h3 className="font-semibold">하루 시간표 미리보기</h3>
+
+      <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1 text-sm text-slate-700">
+          일정 시작
+          <input
+            type="time"
+            required
+            value={startTime}
+            disabled={loading}
+            onChange={(event) => {
+              setStartTime(event.target.value);
+              setPreview(null);
+              setError("");
+            }}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+
+        <button
+          type="submit"
+          disabled={loading || isEditing || !startTime}
+          className="rounded-lg bg-teal-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {loading ? "계산 중…" : "미리보기"}
+        </button>
+      </form>
+
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+
+      {preview && (
+        <div className="space-y-2 text-sm">
+          {preview.end_minute === null ? (
+            <p>이날 배치된 방문이 없어요.</p>
+          ) : (
+            <p className="font-semibold">
+              예상 종료 {formatTimelineMinute(preview.end_minute)}
+            </p>
+          )}
+
+          <ol className="divide-y divide-slate-100">
+            {preview.visits.map((visit) => (
+              <li key={visit.item_id} className="space-y-1 py-2">
+                <p className="font-medium">
+                  {formatTimelineMinute(visit.start_minute)}–{formatTimelineMinute(visit.end_minute)}
+                  {" · "}{visit.place_name}
+                  {visit.is_fixed && " · 예약 고정"}
+                </p>
+
+                {visit.stay_is_estimated && (
+                  <p className="text-slate-600">
+                    체류 {visit.end_minute - visit.start_minute}분 추정
+                  </p>
+                )}
+
+                {visit.travel_minutes_to_next !== null && (
+                  <p className="text-slate-600">
+                    ↓ 다음 장소까지 {visit.travel_minutes_to_next}분
+                    {visit.travel_to_next_is_estimated && " 추정"}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </section>
   );
 }

@@ -49,6 +49,10 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
   const [generatingDraft, setGeneratingDraft] = useState(false);
   const [draftError, setDraftError] = useState("");
 
+  const [reservedPlaceId, setReservedPlaceId] = useState("");
+  const [reservationDate, setReservationDate] = useState("");
+  const [reservationTime, setReservationTime] = useState("");
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -169,11 +173,37 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
   }
 
   async function handleGenerateDraft() {
+    if (reservedPlaceId) {
+      if (!places?.some((place) => place.id === reservedPlaceId)) {
+        setDraftError("예약한 장소를 다시 선택해 주세요.");
+        return;
+      }
+
+      if (
+        !trip ||
+        !reservationDate ||
+        reservationDate < trip.start_date ||
+        reservationDate > trip.end_date ||
+        !reservationTime
+      ) {
+        setDraftError("여행 기간 안의 날짜와 예약 시간을 입력해 주세요.");
+        return;
+      }
+    }
     setGeneratingDraft(true);
     setDraftError("");
 
     try {
-      await generateItineraryDraft(tripId);
+      await generateItineraryDraft(
+        tripId,
+        reservedPlaceId
+          ? {
+              trip_place_id: reservedPlaceId,
+              date: reservationDate,
+              start_time: reservationTime,
+            }
+          : undefined,
+      );
       router.push(`/trips/${tripId}/itinerary`);
     } catch (error) {
       setDraftError(
@@ -353,6 +383,55 @@ function TripPlacesContent({ tripId }: { tripId: string }) {
                       </li>
                     ))}
                   </ul>
+                )}
+                {trip && !trip.has_itinerary && places && places.length > 0 && (
+                  <fieldset
+                    disabled={generatingDraft}
+                    className="mt-4 grid gap-3 rounded-xl border border-slate-200 p-4 text-sm"
+                  >
+                    <legend className="px-1 font-semibold">예약 시간 추가 · 선택</legend>
+
+                    <label className="grid gap-1">
+                      예약한 장소
+                      <select
+                        value={reservedPlaceId}
+                        onChange={(event) => setReservedPlaceId(event.target.value)}
+                        className="rounded-lg border border-slate-300 px-3 py-2"
+                      >
+                        <option value="">선택 안 함</option>
+                        {places.map((place) => (
+                          <option key={place.id} value={place.id}>
+                            {place.place_name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {reservedPlaceId && (
+                      <div className="flex flex-wrap gap-3">
+                        <label className="grid gap-1">
+                          방문 날짜
+                          <input
+                            type="date"
+                            min={trip.start_date}
+                            max={trip.end_date}
+                            value={reservationDate}
+                            onChange={(event) => setReservationDate(event.target.value)}
+                            className="rounded-lg border border-slate-300 px-3 py-2"
+                          />
+                        </label>
+                        <label className="grid gap-1">
+                          예약 시간
+                          <input
+                            type="time"
+                            value={reservationTime}
+                            onChange={(event) => setReservationTime(event.target.value)}
+                            className="rounded-lg border border-slate-300 px-3 py-2"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </fieldset>
                 )}
               </section>
             )}

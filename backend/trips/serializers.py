@@ -257,3 +257,13 @@ class ItineraryRouteUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ItineraryRoute
         fields = ["transport_mode"]
+
+
+class DraftReservationSerializer(serializers.Serializer):
+    trip_place_id = serializers.UUIDField()
+    date = serializers.DateField()
+    start_time = serializers.TimeField(input_formats=["%H:%M"])
+
+
+class GenerateDraftSerializer(serializers.Serializer):
+    reservation = DraftReservationSerializer(required=False)
