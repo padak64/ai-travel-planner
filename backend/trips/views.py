@@ -472,6 +472,20 @@ class ItineraryRouteViewSet(viewsets.GenericViewSet):
             to_item__day=day,
         )
 
+    def list(self, request, *args, **kwargs):
+        return Response(
+            [
+                {
+                    "id": str(route.pk),
+                    "from_item": str(route.from_item_id),
+                    "to_item": str(route.to_item_id),
+                    "transport_mode": route.transport_mode,
+                    "transport_mode_label": route.get_transport_mode_display(),
+                }
+                for route in self.get_queryset()
+            ]
+        )
+
     @action(detail=False, methods=["post"])
     def sync(self, request, *args, **kwargs):
         day = self.get_day()

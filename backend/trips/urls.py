@@ -81,6 +81,11 @@ urlpatterns = [
         name="trip-place-detail",
     ),
     path(
+        "<uuid:trip_id>/days/<uuid:day_id>/routes/",
+        ItineraryRouteViewSet.as_view({"get": "list"}),
+        name="itinerary-route-list",
+    ),
+    path(
         "<uuid:trip_id>/days/<uuid:day_id>/routes/sync/",
         itinerary_route_sync,
         name="itinerary-route-sync",

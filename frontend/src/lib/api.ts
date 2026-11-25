@@ -360,6 +360,20 @@ export type ItineraryRoute = {
   transport_mode_label: string;
 };
 
+export async function getItineraryRoutes(
+  tripId: string,
+  dayId: string,
+  signal?: AbortSignal,
+): Promise<ItineraryRoute[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/routes/`,
+    { credentials: "include", cache: "no-store", signal },
+  );
+
+  if (!response.ok) throw new Error("이동 구간을 불러오지 못했어요.");
+  return response.json();
+}
+
 export async function syncItineraryRoutes(
   tripId: string,
   dayId: string,
