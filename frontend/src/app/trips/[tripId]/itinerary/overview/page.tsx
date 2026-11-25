@@ -23,6 +23,11 @@ type Overview = {
   }[];
 };
 
+function formatShortDate(date: string) {
+  const [, month, day] = date.split("-");
+  return `${Number(month)}월 ${Number(day)}일`;
+}
+
 export default function ItineraryOverviewPage() {
   const { tripId } = useParams<{ tripId: string }>();
 
@@ -71,11 +76,16 @@ function ItineraryOverview({ tripId }: { tripId: string }) {
     return () => controller.abort();
   }, [tripId]);
 
+  const rowCount = Math.max(
+    0,
+    ...(overview?.schedule.map(({ items }) => items.length) ?? []),
+  );
+
   return (
     <>
       <SiteHeader tripTitle={overview?.trip.title} />
 
-      <main className="mx-auto max-w-3xl px-6 py-8">
+      <main className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8">
         <Link
           href={`/trips/${tripId}/itinerary`}
           className="text-sm font-semibold text-teal-800 hover:underline"
@@ -84,6 +94,14 @@ function ItineraryOverview({ tripId }: { tripId: string }) {
         </Link>
 
         <h1 className="mt-4 text-3xl font-bold">전체 일정</h1>
+
+        {overview && (
+          <p className="mt-2 text-sm text-slate-600">
+            {overview.trip.title} · {formatShortDate(overview.trip.start_date)}
+            {overview.trip.start_date !== overview.trip.end_date &&
+              ` ~ ${formatShortDate(overview.trip.end_date)}`}
+          </p>
+        )}
 
         {error && (
           <p role="alert" className="mt-4">
@@ -99,47 +117,82 @@ function ItineraryOverview({ tripId }: { tripId: string }) {
           <p className="mt-4">등록된 여행 날짜가 없어요.</p>
         )}
 
-        <div className="mt-6 space-y-4">
-          {overview?.schedule.map(({ day, items, routes }) => (
-            <section
-              key={day.id}
-              className="rounded-2xl border border-slate-200 p-5"
-            >
-              <h2 className="text-lg font-semibold">
-                {day.day_number}일차 · {day.date}
-              </h2>
+        {overview && overview.schedule.length > 0 && (
+          <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">
+                {overview.trip.title} 날짜별 방문 일정
+              </caption>
 
-              {items.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-600">
-                  예정된 방문 장소가 없어요.
-                </p>
-              ) : (
-                <ol className="mt-3 list-decimal space-y-2 pl-5">
-                  {items.map((item, index) => {
-                    const nextItem = items[index + 1];
-                    const route = nextItem
-                      ? routes.find(
-                          (segment) =>
-                            segment.from_item === item.id && segment.to_item === nextItem.id,
-                        )
-                      : undefined;
+              <thead className="border-b border-slate-200 bg-teal-50 text-slate-900">
+                <tr>
+                  <th scope="col" className="w-20 whitespace-nowrap px-4 py-3 font-semibold">
+                    순서
+                  </th>
+                  {overview.schedule.map(({ day }) => (
+                    <th
+                      key={day.id}
+                      scope="col"
+                      className="min-w-44 whitespace-nowrap px-4 py-3 font-semibold"
+                    >
+                      {day.day_number}일차 · {formatShortDate(day.date)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
 
-                    return (
-                      <li key={item.id}>
-                        <span>{item.place_name}</span>
-                        {nextItem && (
-                          <p className="mb-2 mt-1 text-sm text-slate-600">
-                            ↓ {route?.transport_mode_label ?? "이동수단 미정"}
-                          </p>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-            </section>
-          ))}
-        </div>
+              <tbody className="divide-y divide-slate-200 bg-white">
+                {rowCount === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={overview.schedule.length + 1}
+                      className="px-4 py-6 text-slate-600"
+                    >
+                      예정된 방문 장소가 없어요.
+                    </td>
+                  </tr>
+                ) : (
+                  Array.from({ length: rowCount }, (_, index) => (
+                    <tr key={index}>
+                      <th scope="row" className="px-4 py-4 align-top font-medium text-slate-600">
+                        {index + 1}
+                      </th>
+
+                      {overview.schedule.map(({ day, items, routes }) => {
+                        const item = items[index];
+                        const nextItem = items[index + 1];
+                        const route = item && nextItem
+                          ? routes.find(
+                              (segment) =>
+                                segment.from_item === item.id &&
+                                segment.to_item === nextItem.id,
+                            )
+                          : undefined;
+
+                        return (
+                          <td key={day.id} className="px-4 py-4 align-top">
+                            {item && (
+                              <>
+                                <p className="font-medium text-slate-900">{item.place_name}</p>
+                                {nextItem && (
+                                  <p className="mt-1 text-xs text-slate-600">
+                                    <span aria-hidden="true">↓ </span>
+                                    <span className="sr-only">다음 장소까지 </span>
+                                    {route?.transport_mode_label ?? "이동수단 미정"}
+                                  </p>
+                                )}
+                              </>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </main>
     </>
   );
