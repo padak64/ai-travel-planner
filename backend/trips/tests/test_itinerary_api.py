@@ -1,6 +1,7 @@
 from datetime import date
 from django.contrib.auth import get_user_model
 from django.urls import reverse
+from django.core import signing
 from rest_framework import status
 from rest_framework.test import APITestCase
 from trips.models import Place, TripPlace, ItineraryItem
@@ -114,4 +115,120 @@ class ItineraryItemAPITest(APITestCase):
         self.assertEqual(
             response.status_code,
             status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_generate_draft_again_preserves_edited_visit(self):
+        url = reverse("trip-generate-draft", kwargs={"pk": self.trip.id})
+        target_day = self.trip.days.get(day_number=2)
+
+        first_response = self.client.post(url, {}, format="json")
+
+        self.assertEqual(first_response.status_code, status.HTTP_201_CREATED)
+        self.assertIs(first_response.data["created"], True)
+
+        visits = ItineraryItem.objects.filter(day__trip=self.trip)
+        visit = visits.get(trip_place=self.trip_place)
+        visit.day = target_day
+        visit.save(update_fields=["day"])
+
+        second_response = self.client.post(url, {}, format="json")
+
+        self.assertEqual(second_response.status_code, status.HTTP_200_OK)
+        self.assertIs(second_response.data["created"], False)
+        self.assertEqual(visits.count(), 1)
+        visit.refresh_from_db()
+        self.assertEqual(visit.day_id, target_day.id)
+
+    def test_move_to_day_with_same_place_requires_confirmation(self):
+        target_day = self.trip.days.get(day_number=2)
+        visit = ItineraryItem.objects.create(
+            day=self.day,
+            trip_place=self.trip_place,
+            order=1,
+        )
+        ItineraryItem.objects.create(
+            day=target_day,
+            trip_place=self.trip_place,
+            order=1,
+        )
+        url = reverse(
+            "itinerary-item-move",
+            kwargs={
+                "trip_id": self.trip.id,
+                "day_id": self.day.id,
+                "pk": visit.id,
+            },
+        )
+        payload = {"target_day_id": str(target_day.id)}
+
+        response = self.client.post(url, payload, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(response.data["code"], "duplicate_visit")
+        visit.refresh_from_db()
+        self.assertEqual(visit.day_id, self.day.id)
+
+        confirmed_response = self.client.post(
+            url,
+            {**payload, "confirm_duplicate": True},
+            format="json",
+        )
+
+        self.assertEqual(confirmed_response.status_code, status.HTTP_200_OK)
+        visit.refresh_from_db()
+        self.assertEqual(visit.day_id, target_day.id)
+        self.assertEqual(visit.order, 2)
+
+    def test_saving_the_same_search_result_twice_keeps_one_trip_place(self):
+        url = reverse("trip-save-place", kwargs={"pk": self.trip.id})
+
+        # 장소 검색 API가 발급하는 형식으로 테스트용 토큰을 만든다.
+        token = signing.dumps(
+            {
+                "trip_id": str(self.trip.id),
+                "place": {
+                    "id": "123456789",
+                    "name": "경복궁",
+                    "address": "서울 종로구 사직로 161",
+                    "longitude": "126.9770",
+                    "latitude": "37.5796",
+                },
+            },
+            salt="trips.kakao-place",
+        )
+
+        first = self.client.post(url, {"save_token": token}, format="json")
+        second = self.client.post(url, {"save_token": token}, format="json")
+
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        self.assertEqual(first.data["id"], second.data["id"])
+        self.assertEqual(
+            TripPlace.objects.filter(
+                trip=self.trip,
+                place__kakao_place_id="123456789",
+            ).count(),
+            1,
+        )
+
+    def test_deleting_a_saved_place_in_use_preserves_the_place_and_visit(self):
+        visit = ItineraryItem.objects.create(
+            day=self.day,
+            trip_place=self.trip_place,
+            order=1,
+        )
+        url = reverse(
+            "trip-place-detail",
+            kwargs={"trip_id": self.trip.id, "pk": self.trip_place.id},
+        )
+
+        response = self.client.delete(url)
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertTrue(TripPlace.objects.filter(pk=self.trip_place.id).exists())
+        self.assertTrue(
+            ItineraryItem.objects.filter(
+                pk=visit.id,
+                trip_place=self.trip_place,
+            ).exists(),
         )
