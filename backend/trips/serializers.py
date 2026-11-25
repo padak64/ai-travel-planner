@@ -267,3 +267,10 @@ class DraftReservationSerializer(serializers.Serializer):
 
 class GenerateDraftSerializer(serializers.Serializer):
     reservation = DraftReservationSerializer(required=False)
+
+
+class ItineraryItemTimeSerializer(serializers.Serializer):
+    start_time = serializers.TimeField(
+        allow_null=True,
+        input_formats=["%H:%M"],
+    )

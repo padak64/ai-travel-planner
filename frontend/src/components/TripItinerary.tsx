@@ -18,6 +18,7 @@ import {
   updateRouteTransport,
   getTimelinePreview,
   type TimelinePreview,
+  updateItineraryItemTime,
 } from "@/lib/api";
 
 type PlaceFilter = "all" | "selected-day" | "whole-trip";
@@ -137,6 +138,9 @@ function DayItinerary({
 
   const [movingItemId, setMovingItemId] = useState<string | null>(null);
   const [moveError, setMoveError] = useState("");
+
+  const [savingTimeItemId, setSavingTimeItemId] = useState<string | null>(null);
+  const [timeError, setTimeError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -292,7 +296,35 @@ function DayItinerary({
     removingItemId !== null ||
     reordering ||
     movingItemId !== null ||
-    savingRouteId !== null;
+    savingRouteId !== null || 
+    savingTimeItemId !== null
+
+  async function handleSaveVisitTime(
+    itemId: string,
+    startTime: string | null,
+    menu: HTMLDetailsElement | null,
+  ) {
+    if (isEditing) return;
+
+    setSavingTimeItemId(itemId);
+    setTimeError("");
+
+    try {
+      const updated = await updateItineraryItemTime(tripId, dayId, itemId, startTime);
+
+      setItems((current) =>
+        current?.map((item) => (item.id === updated.id ? updated : item)) ?? null,
+      );
+
+      if (menu) menu.open = false;
+    } catch (error) {
+      setTimeError(
+        error instanceof Error ? error.message : "예약 시간을 저장하지 못했어요.",
+      );
+    } finally {
+      setSavingTimeItemId(null);
+    }
+  }
 
   async function handleChangeTransport(route: ItineraryRoute, transportMode: string) {
     const option = transportOptions.find(({ value }) => value === transportMode);
@@ -387,7 +419,7 @@ function DayItinerary({
       {items.length > 0 && (
         <DayTimelinePreview
           key={JSON.stringify([
-            items.map((item) => item.id),
+            items.map((item) => [item.id, item.time_mode, item.start_time]),
             routeResult?.forItems === items
               ? routeResult.routes.map((route) => [route.id, route.transport_mode])
               : [],
@@ -397,6 +429,7 @@ function DayItinerary({
           isEditing={isEditing}
         />
       )}
+      {timeError && <p role="alert" className="text-sm text-red-700">{timeError}</p>}
       {routeResult?.forItems === items && routeResult?.error && (
         <p role="status" className="mt-3 text-sm text-slate-600">
           이동 구간을 불러오지 못했어요.
@@ -425,11 +458,13 @@ function DayItinerary({
                     const editMenu = event.currentTarget;
                     if (event.target !== editMenu || editMenu.open) return;
 
-                    const dateMenu = editMenu.querySelector<HTMLDetailsElement>(
-                      "details[data-move-day]",
-                    );
-
-                    if (dateMenu) dateMenu.open = false;
+                    editMenu
+                      .querySelectorAll<HTMLDetailsElement>(
+                        "details[data-move-day], details[data-visit-time]",
+                      )
+                      .forEach((submenu) => {
+                        submenu.open = false;
+                      });
                   }}
                 >
                 <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
@@ -483,6 +518,72 @@ function DayItinerary({
                     >
                       아래로
                     </button>
+                    <details data-visit-time className="group/visit-time relative">
+                      <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
+                        <span>
+                          {savingTimeItemId === item.id ? "저장 중…" : "예약 시간 설정"}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="inline-block transition-transform group-open/visit-time:rotate-180"
+                        >
+                          ▾
+                        </span>
+                      </summary>
+
+                      <form
+                        className="mt-1 grid gap-1 border-t border-slate-200 pt-1 pl-2"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+
+                          const form = event.currentTarget;
+                          const startTime = new FormData(form).get("startTime");
+                          if (typeof startTime !== "string" || !startTime) return;
+
+                          const menu = form.closest<HTMLDetailsElement>(
+                            "details[data-itinerary-edit-menu]",
+                          );
+                          void handleSaveVisitTime(item.id, startTime, menu);
+                        }}
+                      >
+                        <label className="grid gap-1 px-3 py-2 text-sm">
+                          예약 시간
+                          <input
+                            key={item.start_time ?? "auto"}
+                            type="time"
+                            name="startTime"
+                            defaultValue={item.start_time?.slice(0, 5) ?? ""}
+                            required
+                            disabled={isEditing}
+                            className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm disabled:opacity-50"
+                          />
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={isEditing}
+                          className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-teal-50 disabled:opacity-50"
+                        >
+                          저장
+                        </button>
+
+                        {item.time_mode === "fixed" && (
+                          <button
+                            type="button"
+                            disabled={isEditing}
+                            onClick={(event) => {
+                              const menu = event.currentTarget.closest<HTMLDetailsElement>(
+                                "details[data-itinerary-edit-menu]",
+                              );
+                              void handleSaveVisitTime(item.id, null, menu);
+                            }}
+                            className="block w-full rounded-md px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            고정 해제
+                          </button>
+                        )}
+                      </form>
+                    </details>
                     {targetDays.length > 0 && (
                       <details data-move-day className="group/move-day relative">
                         <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">

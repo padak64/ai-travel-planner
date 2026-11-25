@@ -649,3 +649,30 @@ export async function deleteTrip(tripId: string): Promise<void> {
     throw new Error(`여행을 삭제하지 못했어요. (${response.status})`);
   }
 }
+
+export async function updateItineraryItemTime(
+  tripId: string,
+  dayId: string,
+  itemId: string,
+  startTime: string | null,
+): Promise<ItineraryItem> {
+  const csrfToken = await getCsrfToken();
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/items/${itemId}/time/`,
+    {
+      method: "PATCH",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify({ start_time: startTime }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`예약 시간을 저장하지 못했어요. (${response.status})`);
+  }
+
+  return response.json();
+}

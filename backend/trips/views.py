@@ -40,6 +40,7 @@ from .serializers import (
     CountrySerializer,
     DestinationSerializer,
     GenerateDraftSerializer,
+    ItineraryItemTimeSerializer,
 )
 from .services import (
     create_trip,
@@ -362,6 +363,27 @@ class ItineraryItemViewSet(
             .select_related("trip_place__place")
             .order_by("order")
         )
+
+    @transaction.atomic
+    def update_time(self, request, *args, **kwargs):
+        serializer = ItineraryItemTimeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        day = self.get_day()
+        TripDay.objects.select_for_update().get(pk=day.pk)
+        item = self.get_object()
+
+        start_time = serializer.validated_data["start_time"]
+        item.start_time = start_time
+        item.end_time = None
+        item.time_mode = (
+            ItineraryItem.TimeMode.FIXED
+            if start_time is not None
+            else ItineraryItem.TimeMode.AUTO
+        )
+        item.save(update_fields=["start_time", "end_time", "time_mode"])
+
+        return Response(self.get_serializer(item).data)
 
     def timeline_preview(self, request, *args, **kwargs):
         items = list(self.get_queryset())
