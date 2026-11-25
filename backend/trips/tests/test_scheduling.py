@@ -29,3 +29,32 @@ class SchedulingTests(SimpleTestCase):
         timeline = calculate_day_timeline(10 * 60, [90, 60, 90], [20, 15])
 
         self.assertIsNone(find_first_visit_past_cutoff(timeline, 14 * 60 + 35))
+
+    def test_early_arrival_waits_until_fixed_start(self):
+        timeline = calculate_day_timeline(
+            10 * 60,
+            [90, 60, 90],
+            [20, 15],
+            fixed_start_minutes={2: 14 * 60},
+        )
+
+        self.assertEqual(timeline, [(600, 690), (710, 770), (840, 930)])
+
+    def test_arrival_exactly_at_fixed_start_is_allowed(self):
+        timeline = calculate_day_timeline(
+            10 * 60 + 55,
+            [90, 60, 90],
+            [20, 15],
+            fixed_start_minutes={2: 14 * 60},
+        )
+
+        self.assertEqual(timeline[2], (840, 930))
+
+    def test_late_arrival_reports_fixed_start_conflict(self):
+        with self.assertRaisesRegex(ValueError, "3번째 방문의 예약 시각에 5분"):
+            calculate_day_timeline(
+                11 * 60,
+                [90, 60, 90],
+                [20, 15],
+                fixed_start_minutes={2: 14 * 60},
+            )

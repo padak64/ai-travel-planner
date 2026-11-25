@@ -2,6 +2,8 @@ def calculate_day_timeline(
     start_minute: int,
     stay_minutes: list[int],
     travel_minutes: list[int],
+    *,
+    fixed_start_minutes: dict[int, int] | None = None,
 ) -> list[tuple[int, int]]:
     if not 0 <= start_minute < 24 * 60:
         raise ValueError("시작 시각은 하루 범위 안이어야 합니다.")
@@ -15,10 +17,26 @@ def calculate_day_timeline(
     if any(minutes < 0 for minutes in travel_minutes):
         raise ValueError("이동시간은 음수일 수 없습니다.")
 
+    fixed_starts = fixed_start_minutes or {}
+    for index, fixed_start in fixed_starts.items():
+        if not 0 <= index < len(stay_minutes):
+            raise ValueError("고정 시각에 해당하는 방문이 없습니다.")
+        if not 0 <= fixed_start < 24 * 60:
+            raise ValueError("고정 시각은 하루 범위 안이어야 합니다.")
+
     timeline = []
     arrival = start_minute
 
     for index, stay in enumerate(stay_minutes):
+        fixed_start = fixed_starts.get(index)
+        if fixed_start is not None:
+            if arrival > fixed_start:
+                delay = arrival - fixed_start
+                raise ValueError(
+                    f"{index + 1}번째 방문의 예약 시각에 {delay}분 늦어요."
+                )
+            arrival = fixed_start
+
         departure = arrival + stay
         timeline.append((arrival, departure))
 
