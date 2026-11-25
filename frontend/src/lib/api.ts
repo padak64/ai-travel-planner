@@ -384,6 +384,34 @@ export async function syncItineraryRoutes(
   return data.routes;
 }
 
+export async function updateRouteTransport(
+  tripId: string,
+  dayId: string,
+  routeId: string,
+  transportMode: string,
+): Promise<Pick<ItineraryRoute, "transport_mode">> {
+  const csrfToken = await getCsrfToken();
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/routes/${routeId}/transport/`,
+    {
+      method: "PATCH",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify({ transport_mode: transportMode }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error("이동수단을 바꾸지 못했어요.");
+  }
+
+  return response.json();
+}
+
 export async function addItineraryItem(
   tripId: string,
   dayId: string,

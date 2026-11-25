@@ -15,9 +15,17 @@ import {
   type ItineraryItem,
   syncItineraryRoutes,
   type ItineraryRoute,
+  updateRouteTransport,
 } from "@/lib/api";
 
 type PlaceFilter = "all" | "selected-day" | "whole-trip";
+
+const transportOptions = [
+  { value: "walking", label: "도보" },
+  { value: "transit", label: "대중교통" },
+  { value: "driving", label: "자동차" },
+  { value: "cycling", label: "자전거" },
+];
 
 export default function TripItinerary({
   tripId,
@@ -231,6 +239,8 @@ function DayItinerary({
     routes: ItineraryRoute[];
     error: boolean;
   } | null>(null);
+  const [savingRouteId, setSavingRouteId] = useState<string | null>(null);
+  const [transportErrorRouteId, setTransportErrorRouteId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!items || items.length < 2) return;
@@ -279,7 +289,37 @@ function DayItinerary({
     addingPlaceId !== null ||
     removingItemId !== null ||
     reordering ||
-    movingItemId !== null;
+    movingItemId !== null ||
+    savingRouteId !== null;
+
+  async function handleChangeTransport(route: ItineraryRoute, transportMode: string) {
+    const option = transportOptions.find(({ value }) => value === transportMode);
+    if (isEditing || !option || route.transport_mode === transportMode) return;
+
+    setSavingRouteId(route.id);
+    setTransportErrorRouteId(null);
+
+    try {
+      const updated = await updateRouteTransport(tripId, dayId, route.id, transportMode);
+
+      setRouteResult((current) => {
+        if (!current || current.forItems !== items) return current;
+
+        return {
+          ...current,
+          routes: current.routes.map((segment) =>
+            segment.id === route.id
+              ? { ...segment, ...updated, transport_mode_label: option.label }
+              : segment,
+          ),
+        };
+      });
+    } catch {
+      setTransportErrorRouteId(route.id);
+    } finally {
+      setSavingRouteId(null);
+    }
+  }
 
   async function handleMoveItem(index: number, direction: -1 | 1) {
     if (items === null || isEditing) return;
@@ -461,9 +501,29 @@ function DayItinerary({
                 </div>
               </details>
               {route && (
-                <p className="mt-2 border-t border-slate-100 pt-2 text-sm text-slate-600">
-                  ↓ 다음 장소까지 · {route.transport_mode_label}
-                </p>
+                <div className="mt-3">
+                  <label className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                    <span>↓ 다음 장소까지</span>
+                    <select
+                      aria-label={`${item.place_name}에서 다음 장소까지 이동수단`}
+                      value={route.transport_mode}
+                      disabled={isEditing}
+                      onChange={(event) => void handleChangeTransport(route, event.target.value)}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm disabled:opacity-50"
+                    >
+                      {transportOptions.map(({ value, label }) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                    {savingRouteId === route.id && <span role="status">저장 중…</span>}
+                  </label>
+
+                  {transportErrorRouteId === route.id && (
+                    <p role="alert" className="mt-1 text-sm text-red-700">
+                      이동수단을 바꾸지 못했어요. 다시 시도해 주세요.
+                    </p>
+                  )}
+                </div>
               )}
             </li>
           ); })}
