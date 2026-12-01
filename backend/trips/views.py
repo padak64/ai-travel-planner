@@ -54,6 +54,7 @@ from .scheduling import (
     calculate_day_timeline,
     estimate_walking_minutes,
 )
+from .routing import fetch_tmap_walking_minutes
 
 
 class CountryViewSet(viewsets.ReadOnlyModelViewSet):
@@ -446,11 +447,15 @@ class ItineraryItemViewSet(
                 destination = next_item.trip_place.place.location
 
                 if mode == "walking" and origin is not None and destination is not None:
-                    # 4326 좌표를 미터 단위 좌표계로 변환해 직선거리를 구한다.
-                    distance_meters = origin.transform(5179, clone=True).distance(
-                        destination.transform(5179, clone=True)
-                    )
-                    travel.append(estimate_walking_minutes(distance_meters))
+                    walking_minutes = fetch_tmap_walking_minutes(origin, destination)
+
+                    if walking_minutes is None:
+                        distance_meters = origin.transform(5179, clone=True).distance(
+                            destination.transform(5179, clone=True)
+                        )
+                        walking_minutes = estimate_walking_minutes(distance_meters)
+
+                    travel.append(walking_minutes)
                 else:
                     travel.append(20)
 
