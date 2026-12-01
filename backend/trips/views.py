@@ -49,7 +49,11 @@ from .services import (
     reorder_itinerary_items,
     generate_itinerary_draft,
 )
-from .scheduling import FixedStartConflict, calculate_day_timeline
+from .scheduling import (
+    FixedStartConflict,
+    calculate_day_timeline,
+    estimate_walking_minutes,
+)
 
 
 class CountryViewSet(viewsets.ReadOnlyModelViewSet):
@@ -387,17 +391,18 @@ class ItineraryItemViewSet(
 
     def timeline_preview(self, request, *args, **kwargs):
         items = list(self.get_queryset())
+        day = items[0].day if items else None
         start_time = serializers.TimeField(input_formats=["%H:%M"]).run_validation(
             request.query_params.get("start_time")
         )
 
         item_ids = [item.pk for item in items]
-        route_durations = {
-            (from_id, to_id): duration
-            for from_id, to_id, duration in ItineraryRoute.objects.filter(
+        route_by_pair = {
+            (route.from_item_id, route.to_item_id): route
+            for route in ItineraryRoute.objects.filter(
                 from_item_id__in=item_ids,
                 to_item_id__in=item_ids,
-            ).values_list("from_item_id", "to_item_id", "duration_minutes")
+            )
         }
 
         stays = []
@@ -421,9 +426,33 @@ class ItineraryItemViewSet(
                 fixed_starts[index] = item.start_time.hour * 60 + item.start_time.minute
 
             if index + 1 < len(items):
-                duration = route_durations.get((item.pk, items[index + 1].pk))
-                estimated_travel.append(duration is None)
-                travel.append(20 if duration is None else duration)
+                next_item = items[index + 1]
+                if item.trip_place.place_id == next_item.trip_place.place_id:
+                    travel.append(0)
+                    estimated_travel.append(False)
+                    continue
+                route = route_by_pair.get((item.pk, next_item.pk))
+                saved_duration = route.duration_minutes if route else None
+                estimated_travel.append(saved_duration is None)
+
+                if saved_duration is not None:
+                    travel.append(saved_duration)
+                    continue
+
+                mode = (
+                    route.transport_mode if route else day.trip.default_transport_mode
+                )
+                origin = item.trip_place.place.location
+                destination = next_item.trip_place.place.location
+
+                if mode == "walking" and origin is not None and destination is not None:
+                    # 4326 좌표를 미터 단위 좌표계로 변환해 직선거리를 구한다.
+                    distance_meters = origin.transform(5179, clone=True).distance(
+                        destination.transform(5179, clone=True)
+                    )
+                    travel.append(estimate_walking_minutes(distance_meters))
+                else:
+                    travel.append(20)
 
         try:
             timeline = calculate_day_timeline(

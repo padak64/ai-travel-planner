@@ -1,3 +1,6 @@
+from math import ceil
+
+
 class FixedStartConflict(ValueError):
     def __init__(self, visit_index: int, delay_minutes: int):
         self.visit_index = visit_index
@@ -64,3 +67,8 @@ def find_first_visit_past_cutoff(
             return index
 
     return None
+
+
+def estimate_walking_minutes(distance_meters: float) -> int:
+    meters_per_minute = 4000 / 60
+    return ceil(distance_meters / meters_per_minute)

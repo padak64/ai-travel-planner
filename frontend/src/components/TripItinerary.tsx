@@ -847,9 +847,12 @@ function DayTimelinePreview({
                 )}
 
                 {visit.travel_minutes_to_next !== null && (
-                  <p className="text-slate-600">
-                    ↓ 다음 장소까지 {visit.travel_minutes_to_next}분
-                    {visit.travel_to_next_is_estimated && " 추정"}
+                  <p>
+                    {visit.travel_minutes_to_next === 0 && !visit.travel_to_next_is_estimated
+                      ? "이동 없음"
+                      : `↓ 다음 장소까지 ${visit.travel_minutes_to_next}분${
+                          visit.travel_to_next_is_estimated ? " 추정" : ""
+                        }`}
                   </p>
                 )}
               </li>
