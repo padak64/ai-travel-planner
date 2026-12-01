@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, time
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.core import signing
@@ -232,3 +232,72 @@ class ItineraryItemAPITest(APITestCase):
                 trip_place=self.trip_place,
             ).exists(),
         )
+
+    def test_timeline_suggestion_only_changes_order_when_applied(self):
+        beach = ItineraryItem.objects.create(
+            day=self.day,
+            trip_place=self.trip_place,
+            order=1,
+            duration_minutes=60,
+        )
+        cafe_place = TripPlace.objects.create(
+            trip=self.trip,
+            place=Place.objects.create(name="카페"),
+        )
+        museum_place = TripPlace.objects.create(
+            trip=self.trip,
+            place=Place.objects.create(name="미술관"),
+        )
+        cafe = ItineraryItem.objects.create(
+            day=self.day,
+            trip_place=cafe_place,
+            order=2,
+            duration_minutes=60,
+        )
+        museum = ItineraryItem.objects.create(
+            day=self.day,
+            trip_place=museum_place,
+            order=3,
+            duration_minutes=60,
+            time_mode=ItineraryItem.TimeMode.FIXED,
+            start_time=time(11, 30),
+        )
+
+        day_kwargs = {"trip_id": self.trip.id, "day_id": self.day.id}
+        preview_url = reverse("itinerary-timeline-preview", kwargs=day_kwargs)
+        reorder_url = reverse("itinerary-item-reorder", kwargs=day_kwargs)
+
+        # 10시에 시작하면 카페를 예약 뒤로 옮기는 안이 나온다.
+        preview = self.client.get(preview_url, {"start_time": "10:00"})
+        self.assertEqual(preview.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(preview.data["code"], "fixed_start_conflict")
+        self.assertEqual(preview.data["delay_minutes"], 70)
+
+        suggestion = preview.data["suggestion"]
+        self.assertIsNotNone(suggestion)
+        suggested_ids = [str(beach.pk), str(museum.pk), str(cafe.pk)]
+        self.assertEqual(suggestion["item_ids"], suggested_ids)
+
+        # 10시 15분에 출발하면 순서를 바꿔도 예약에 늦는다.
+        late_preview = self.client.get(preview_url, {"start_time": "10:15"})
+        self.assertEqual(late_preview.status_code, status.HTTP_409_CONFLICT)
+        self.assertIsNone(late_preview.data["suggestion"])
+
+        # 미리보기 두 번을 요청해도 DB에는 원래 순서가 남아 있다.
+        saved_ids = self.day.items.order_by("order").values_list("pk", flat=True)
+        self.assertEqual(list(saved_ids), [beach.pk, cafe.pk, museum.pk])
+
+        # 화면에서 ‘이 순서 적용’을 눌렀을 때와 같은 요청이다.
+        applied = self.client.post(
+            reorder_url,
+            {"item_ids": suggestion["item_ids"]},
+            format="json",
+        )
+        self.assertEqual(applied.status_code, status.HTTP_200_OK)
+
+        recalculated = self.client.get(preview_url, {"start_time": "10:00"})
+        self.assertEqual(recalculated.status_code, status.HTTP_200_OK)
+        visits = recalculated.data["visits"]
+        self.assertEqual([visit["item_id"] for visit in visits], suggested_ids)
+        self.assertEqual(visits[1]["start_minute"], 11 * 60 + 30)
+        self.assertTrue(visits[1]["is_fixed"])
