@@ -245,6 +245,11 @@ function DayItinerary({
     routes: ItineraryRoute[];
     error: boolean;
   } | null>(null);
+  const [cardPreview, setCardPreview] = useState<{
+    result: TimelinePreview;
+    forItems: typeof items;
+    forRoutes: typeof routeResult;
+  } | null>(null);
   const [savingRouteId, setSavingRouteId] = useState<string | null>(null);
   const [transportErrorRouteId, setTransportErrorRouteId] = useState<string | null>(null);
 
@@ -424,6 +429,11 @@ function DayItinerary({
               ? routeResult.routes.map((route) => [route.id, route.transport_mode])
               : [],
           ])}
+          onPreviewChange={(result) =>
+            setCardPreview(
+              result ? { result, forItems: items, forRoutes: routeResult } : null,
+            )
+          }
           tripId={tripId}
           dayId={dayId}
           isEditing={isEditing}
@@ -440,6 +450,12 @@ function DayItinerary({
       ) : (
         <ol className="mt-4 list-none space-y-2 p-0">
           {items.map((item, index) => {
+            const estimatedVisit =
+              cardPreview &&
+              cardPreview.forItems === items &&
+              cardPreview.forRoutes === routeResult
+                ? cardPreview.result.visits.find((visit) => visit.item_id === item.id)
+                : undefined;
             const nextItem = items[index + 1];
             const route =
               nextItem && routeResult?.forItems === items
@@ -475,6 +491,13 @@ function DayItinerary({
                           {item.start_time.slice(0, 5)}
                         </span>
                         <span className="block text-xs text-slate-600">예약 고정</span>
+                      </>
+                    ) : estimatedVisit ? (
+                      <>
+                        <span className="block font-semibold text-slate-800">
+                          {formatTimelineMinute(estimatedVisit.start_minute)}
+                        </span>
+                        <span className="block text-xs text-slate-600">예상</span>
                       </>
                     ) : (
                       <span className="text-slate-500">시간 미정</span>
@@ -731,10 +754,12 @@ function DayTimelinePreview({
   tripId,
   dayId,
   isEditing,
+  onPreviewChange,
 }: {
   tripId: string;
   dayId: string;
   isEditing: boolean;
+  onPreviewChange: (result: TimelinePreview | null) => void;
 }) {
   const [startTime, setStartTime] = useState("10:00");
   const [preview, setPreview] = useState<TimelinePreview | null>(null);
@@ -747,10 +772,13 @@ function DayTimelinePreview({
 
     setLoading(true);
     setPreview(null);
+    onPreviewChange(null)
     setError("");
 
     try {
-      setPreview(await getTimelinePreview(tripId, dayId, startTime));
+      const result = await getTimelinePreview(tripId, dayId, startTime);
+      setPreview(result);
+      onPreviewChange(result);
     } catch (error) {
       setError(
         error instanceof Error ? error.message : "시간표를 계산하지 못했어요.",
@@ -775,6 +803,7 @@ function DayTimelinePreview({
             onChange={(event) => {
               setStartTime(event.target.value);
               setPreview(null);
+              onPreviewChange(null)
               setError("");
             }}
             className="rounded-lg border border-slate-300 px-3 py-2"
