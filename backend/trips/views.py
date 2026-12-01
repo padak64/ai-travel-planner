@@ -53,6 +53,7 @@ from .scheduling import (
     FixedStartConflict,
     calculate_day_timeline,
     estimate_walking_minutes,
+    move_previous_visit_after_fixed,
 )
 from .routing import fetch_tmap_walking_minutes
 
@@ -406,73 +407,115 @@ class ItineraryItemViewSet(
             )
         }
 
-        stays = []
-        travel = []
-        fixed_starts = {}
-        estimated_stays = []
-        travel_sources = []
+        def calculate_for_order(ordered_items):
+            stays = []
+            travel = []
+            fixed_starts = {}
+            estimated_stays = []
+            travel_sources = []
 
-        for index, item in enumerate(items):
-            duration = item.duration_minutes
-            estimated_stays.append(duration is None)
-            stays.append(60 if duration is None else duration)
+            for index, item in enumerate(ordered_items):
+                duration = item.duration_minutes
+                estimated_stays.append(duration is None)
+                stays.append(60 if duration is None else duration)
 
-            if item.time_mode == ItineraryItem.TimeMode.FIXED:
-                if item.start_time is None:
-                    raise ValidationError(
-                        {
-                            "detail": f"{item.trip_place.place.name}의 예약 시각이 비어 있어요."
-                        }
-                    )
-                fixed_starts[index] = item.start_time.hour * 60 + item.start_time.minute
-
-            if index + 1 < len(items):
-                next_item = items[index + 1]
-
-                if item.trip_place.place_id == next_item.trip_place.place_id:
-                    travel.append(0)
-                    travel_sources.append("no_travel")
-                    continue
-
-                route = route_by_pair.get((item.pk, next_item.pk))
-                saved_duration = route.duration_minutes if route else None
-
-                if saved_duration is not None:
-                    travel.append(saved_duration)
-                    travel_sources.append("saved")
-                    continue
-
-                mode = (
-                    route.transport_mode if route else day.trip.default_transport_mode
-                )
-                origin = item.trip_place.place.location
-                destination = next_item.trip_place.place.location
-
-                if mode == "walking" and origin is not None and destination is not None:
-                    walking_minutes = fetch_tmap_walking_minutes(origin, destination)
-
-                    if walking_minutes is not None:
-                        travel.append(walking_minutes)
-                        travel_sources.append("tmap")
-                    else:
-                        distance_meters = origin.transform(5179, clone=True).distance(
-                            destination.transform(5179, clone=True)
+                if item.time_mode == ItineraryItem.TimeMode.FIXED:
+                    if item.start_time is None:
+                        raise ValidationError(
+                            {
+                                "detail": f"{item.trip_place.place.name}의 예약 시각이 비어 있어요."
+                            }
                         )
-                        travel.append(estimate_walking_minutes(distance_meters))
-                        travel_sources.append("straight_line")
-                else:
-                    travel.append(20)
-                    travel_sources.append("fallback")
+                    fixed_starts[index] = (
+                        item.start_time.hour * 60 + item.start_time.minute
+                    )
 
-        try:
+                if index + 1 < len(ordered_items):
+                    next_item = ordered_items[index + 1]
+
+                    if item.trip_place.place_id == next_item.trip_place.place_id:
+                        travel.append(0)
+                        travel_sources.append("no_travel")
+                        continue
+
+                    route = route_by_pair.get((item.pk, next_item.pk))
+                    saved_duration = route.duration_minutes if route else None
+
+                    if saved_duration is not None:
+                        travel.append(saved_duration)
+                        travel_sources.append("saved")
+                        continue
+
+                    mode = (
+                        route.transport_mode
+                        if route
+                        else day.trip.default_transport_mode
+                    )
+                    origin = item.trip_place.place.location
+                    destination = next_item.trip_place.place.location
+
+                    if (
+                        mode == "walking"
+                        and origin is not None
+                        and destination is not None
+                    ):
+                        walking_minutes = fetch_tmap_walking_minutes(
+                            origin, destination
+                        )
+
+                        if walking_minutes is not None:
+                            travel.append(walking_minutes)
+                            travel_sources.append("tmap")
+                        else:
+                            distance_meters = origin.transform(
+                                5179, clone=True
+                            ).distance(destination.transform(5179, clone=True))
+                            travel.append(estimate_walking_minutes(distance_meters))
+                            travel_sources.append("straight_line")
+                    else:
+                        travel.append(20)
+                        travel_sources.append("fallback")
+
             timeline = calculate_day_timeline(
                 start_time.hour * 60 + start_time.minute,
                 stays,
                 travel,
                 fixed_start_minutes=fixed_starts,
             )
+
+            return timeline, travel, fixed_starts, estimated_stays, travel_sources
+
+        try:
+            timeline, travel, fixed_starts, estimated_stays, travel_sources = (
+                calculate_for_order(items)
+            )
         except FixedStartConflict as error:
             item = items[error.visit_index]
+
+            fixed_indices = {
+                index
+                for index, visit in enumerate(items)
+                if visit.time_mode == ItineraryItem.TimeMode.FIXED
+            }
+            candidate_order = move_previous_visit_after_fixed(
+                len(items), error.visit_index, fixed_indices
+            )
+            suggestion = None
+
+            if candidate_order is not None:
+                candidate_items = [items[index] for index in candidate_order]
+                try:
+                    calculate_for_order(candidate_items)
+                except FixedStartConflict:
+                    pass
+                else:
+                    suggestion = {
+                        "item_ids": [str(visit.pk) for visit in candidate_items],
+                        "place_names": [
+                            visit.trip_place.place.name for visit in candidate_items
+                        ],
+                    }
+
             return Response(
                 {
                     "code": "fixed_start_conflict",
@@ -482,6 +525,7 @@ class ItineraryItemViewSet(
                         f"{item.trip_place.place.name} 예약에 "
                         f"{error.delay_minutes}분 늦어요."
                     ),
+                    "suggestion": suggestion,
                 },
                 status=status.HTTP_409_CONFLICT,
             )

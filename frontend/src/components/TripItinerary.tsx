@@ -19,6 +19,8 @@ import {
   getTimelinePreview,
   type TimelinePreview,
   updateItineraryItemTime,
+  TimelineConflictError,
+  type TimelineSuggestion,
 } from "@/lib/api";
 
 type PlaceFilter = "all" | "selected-day" | "whole-trip";
@@ -114,7 +116,7 @@ function DayItinerary({
   places,
   mapContainer,
   days,
-  placeFilter, 
+  placeFilter,
   onPlaceFilterChange,
 }: {
   tripId: string;
@@ -188,7 +190,9 @@ function DayItinerary({
 
     try {
       await removeItineraryItem(tripId, dayId, itemId);
-      setItems((current) => current?.filter((item) => item.id !== itemId) ?? null);
+      setItems(
+        (current) => current?.filter((item) => item.id !== itemId) ?? null,
+      );
     } catch (error) {
       setRemoveError(
         error instanceof Error ? error.message : "방문 일정을 빼지 못했어요.",
@@ -228,7 +232,9 @@ function DayItinerary({
     return () => controller.abort();
   }, [placeFilter, items, days, dayId, tripId]);
 
-  const selectedDayPlaceIds = new Set((items ?? []).map((item) => item.trip_place));
+  const selectedDayPlaceIds = new Set(
+    (items ?? []).map((item) => item.trip_place),
+  );
   const wholeTripResult =
     otherDaysResult?.forItems === items ? otherDaysResult : null;
 
@@ -251,7 +257,9 @@ function DayItinerary({
     forRoutes: typeof routeResult;
   } | null>(null);
   const [savingRouteId, setSavingRouteId] = useState<string | null>(null);
-  const [transportErrorRouteId, setTransportErrorRouteId] = useState<string | null>(null);
+  const [transportErrorRouteId, setTransportErrorRouteId] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     if (!items || items.length < 2) return;
@@ -301,8 +309,8 @@ function DayItinerary({
     removingItemId !== null ||
     reordering ||
     movingItemId !== null ||
-    savingRouteId !== null || 
-    savingTimeItemId !== null
+    savingRouteId !== null ||
+    savingTimeItemId !== null;
 
   async function handleSaveVisitTime(
     itemId: string,
@@ -315,31 +323,50 @@ function DayItinerary({
     setTimeError("");
 
     try {
-      const updated = await updateItineraryItemTime(tripId, dayId, itemId, startTime);
+      const updated = await updateItineraryItemTime(
+        tripId,
+        dayId,
+        itemId,
+        startTime,
+      );
 
-      setItems((current) =>
-        current?.map((item) => (item.id === updated.id ? updated : item)) ?? null,
+      setItems(
+        (current) =>
+          current?.map((item) => (item.id === updated.id ? updated : item)) ??
+          null,
       );
 
       if (menu) menu.open = false;
     } catch (error) {
       setTimeError(
-        error instanceof Error ? error.message : "예약 시간을 저장하지 못했어요.",
+        error instanceof Error
+          ? error.message
+          : "예약 시간을 저장하지 못했어요.",
       );
     } finally {
       setSavingTimeItemId(null);
     }
   }
 
-  async function handleChangeTransport(route: ItineraryRoute, transportMode: string) {
-    const option = transportOptions.find(({ value }) => value === transportMode);
+  async function handleChangeTransport(
+    route: ItineraryRoute,
+    transportMode: string,
+  ) {
+    const option = transportOptions.find(
+      ({ value }) => value === transportMode,
+    );
     if (isEditing || !option || route.transport_mode === transportMode) return;
 
     setSavingRouteId(route.id);
     setTransportErrorRouteId(null);
 
     try {
-      const updated = await updateRouteTransport(tripId, dayId, route.id, transportMode);
+      const updated = await updateRouteTransport(
+        tripId,
+        dayId,
+        route.id,
+        transportMode,
+      );
 
       setRouteResult((current) => {
         if (!current || current.forItems !== items) return current;
@@ -393,7 +420,12 @@ function DayItinerary({
     setMoveError("");
 
     try {
-      const warning = await moveItineraryItem(tripId, dayId, itemId, targetDayId);
+      const warning = await moveItineraryItem(
+        tripId,
+        dayId,
+        itemId,
+        targetDayId,
+      );
       if (warning !== null) {
         if (!window.confirm(warning)) return;
 
@@ -407,8 +439,8 @@ function DayItinerary({
 
         if (retryWarning !== null) throw new Error(retryWarning);
       }
-      setItems((current) =>
-        current?.filter((item) => item.id !== itemId) ?? null,
+      setItems(
+        (current) => current?.filter((item) => item.id !== itemId) ?? null,
       );
     } catch (error) {
       setMoveError(
@@ -426,20 +458,37 @@ function DayItinerary({
           key={JSON.stringify([
             items.map((item) => [item.id, item.time_mode, item.start_time]),
             routeResult?.forItems === items
-              ? routeResult.routes.map((route) => [route.id, route.transport_mode])
+              ? routeResult.routes.map((route) => [
+                  route.id,
+                  route.transport_mode,
+                ])
               : [],
           ])}
           onPreviewChange={(result) =>
             setCardPreview(
-              result ? { result, forItems: items, forRoutes: routeResult } : null,
+              result
+                ? { result, forItems: items, forRoutes: routeResult }
+                : null,
             )
           }
+          onApplySuggestion={async (itemIds) => {
+            const reorderedItems = await reorderItineraryItems(
+              tripId,
+              dayId,
+              itemIds,
+            );
+            setItems(reorderedItems);
+          }}
           tripId={tripId}
           dayId={dayId}
           isEditing={isEditing}
         />
       )}
-      {timeError && <p role="alert" className="text-sm text-red-700">{timeError}</p>}
+      {timeError && (
+        <p role="alert" className="text-sm text-red-700">
+          {timeError}
+        </p>
+      )}
       {routeResult?.forItems === items && routeResult?.error && (
         <p role="status" className="mt-3 text-sm text-slate-600">
           이동 구간을 불러오지 못했어요.
@@ -454,20 +503,26 @@ function DayItinerary({
               cardPreview &&
               cardPreview.forItems === items &&
               cardPreview.forRoutes === routeResult
-                ? cardPreview.result.visits.find((visit) => visit.item_id === item.id)
+                ? cardPreview.result.visits.find(
+                    (visit) => visit.item_id === item.id,
+                  )
                 : undefined;
             const nextItem = items[index + 1];
             const route =
               nextItem && routeResult?.forItems === items
                 ? routeResult.routes.find(
                     (segment) =>
-                      segment.from_item === item.id && segment.to_item === nextItem.id,
+                      segment.from_item === item.id &&
+                      segment.to_item === nextItem.id,
                   )
                 : undefined;
 
             return (
-            <li key={item.id} className="rounded-xl border border-slate-200 bg-white px-3 py-3">
-              <details
+              <li
+                key={item.id}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-3"
+              >
+                <details
                   data-itinerary-edit-menu
                   className="group relative"
                   onToggle={(event) => {
@@ -483,195 +538,236 @@ function DayItinerary({
                       });
                   }}
                 >
-                <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
-                  <span className="min-w-16 shrink-0 text-sm tabular-nums">
-                    {item.time_mode === "fixed" && item.start_time ? (
-                      <>
-                        <span className="block font-semibold text-teal-800">
-                          {item.start_time.slice(0, 5)}
-                        </span>
-                        <span className="block text-xs text-slate-600">예약 고정</span>
-                      </>
-                    ) : estimatedVisit ? (
-                      <>
-                        <span className="block font-semibold text-slate-800">
-                          {formatTimelineMinute(estimatedVisit.start_minute)}
-                        </span>
-                        <span className="block text-xs text-slate-600">예상</span>
-                      </>
-                    ) : (
-                      <span className="text-slate-500">시간 미정</span>
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1 font-semibold">{item.place_name}</span>
-                  <span className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-sm">
-                    편집 <span aria-hidden="true" className="inline-block group-open:rotate-180">▾</span>
-                  </span>
-                </summary>
-
-                <div className="absolute right-0 top-full z-20 mt-2 w-48 max-w-full rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
-                  <div className="grid gap-1">
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        const menu = event.currentTarget.closest<HTMLDetailsElement>(
-                          "details[data-itinerary-edit-menu]",
-                        );
-                        if (menu) menu.open = false;
-
-                        void handleMoveItem(index, -1);
-                      }}
-                      disabled={isEditing || index === 0}
-                      className="w-full px-3 py-2 text-left text-sm"
-                    >
-                      위로
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        const menu = event.currentTarget.closest<HTMLDetailsElement>(
-                          "details[data-itinerary-edit-menu]",
-                        );
-                        if (menu) menu.open = false;
-
-                        void handleMoveItem(index, 1);
-                      }}
-                      disabled={isEditing || index === items.length - 1}
-                      className="w-full px-3 py-2 text-left text-sm"
-                    >
-                      아래로
-                    </button>
-                    <details data-visit-time className="group/visit-time relative">
-                      <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
-                        <span>
-                          {savingTimeItemId === item.id ? "저장 중…" : "예약 시간 설정"}
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className="inline-block transition-transform group-open/visit-time:rotate-180"
-                        >
-                          ▾
-                        </span>
-                      </summary>
-
-                      <form
-                        className="mt-1 grid gap-1 border-t border-slate-200 pt-1 pl-2"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-
-                          const form = event.currentTarget;
-                          const startTime = new FormData(form).get("startTime");
-                          if (typeof startTime !== "string" || !startTime) return;
-
-                          const menu = form.closest<HTMLDetailsElement>(
-                            "details[data-itinerary-edit-menu]",
-                          );
-                          void handleSaveVisitTime(item.id, startTime, menu);
-                        }}
+                  <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+                    <span className="min-w-16 shrink-0 text-sm tabular-nums">
+                      {item.time_mode === "fixed" && item.start_time ? (
+                        <>
+                          <span className="block font-semibold text-teal-800">
+                            {item.start_time.slice(0, 5)}
+                          </span>
+                          <span className="block text-xs text-slate-600">
+                            예약 고정
+                          </span>
+                        </>
+                      ) : estimatedVisit ? (
+                        <>
+                          <span className="block font-semibold text-slate-800">
+                            {formatTimelineMinute(estimatedVisit.start_minute)}
+                          </span>
+                          <span className="block text-xs text-slate-600">
+                            예상
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-slate-500">시간 미정</span>
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1 font-semibold">
+                      {item.place_name}
+                    </span>
+                    <span className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-sm">
+                      편집{" "}
+                      <span
+                        aria-hidden="true"
+                        className="inline-block group-open:rotate-180"
                       >
-                        <label className="grid gap-1 px-3 py-2 text-sm">
-                          예약 시간
-                          <input
-                            key={item.start_time ?? "auto"}
-                            type="time"
-                            name="startTime"
-                            defaultValue={item.start_time?.slice(0, 5) ?? ""}
-                            required
-                            disabled={isEditing}
-                            className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm disabled:opacity-50"
-                          />
-                        </label>
+                        ▾
+                      </span>
+                    </span>
+                  </summary>
 
-                        <button
-                          type="submit"
-                          disabled={isEditing}
-                          className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-teal-50 disabled:opacity-50"
-                        >
-                          저장
-                        </button>
+                  <div className="absolute right-0 top-full z-20 mt-2 w-48 max-w-full rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+                    <div className="grid gap-1">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          const menu =
+                            event.currentTarget.closest<HTMLDetailsElement>(
+                              "details[data-itinerary-edit-menu]",
+                            );
+                          if (menu) menu.open = false;
 
-                        {item.time_mode === "fixed" && (
-                          <button
-                            type="button"
-                            disabled={isEditing}
-                            onClick={(event) => {
-                              const menu = event.currentTarget.closest<HTMLDetailsElement>(
-                                "details[data-itinerary-edit-menu]",
-                              );
-                              void handleSaveVisitTime(item.id, null, menu);
-                            }}
-                            className="block w-full rounded-md px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                          >
-                            고정 해제
-                          </button>
-                        )}
-                      </form>
-                    </details>
-                    {targetDays.length > 0 && (
-                      <details data-move-day className="group/move-day relative">
+                          void handleMoveItem(index, -1);
+                        }}
+                        disabled={isEditing || index === 0}
+                        className="w-full px-3 py-2 text-left text-sm"
+                      >
+                        위로
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          const menu =
+                            event.currentTarget.closest<HTMLDetailsElement>(
+                              "details[data-itinerary-edit-menu]",
+                            );
+                          if (menu) menu.open = false;
+
+                          void handleMoveItem(index, 1);
+                        }}
+                        disabled={isEditing || index === items.length - 1}
+                        className="w-full px-3 py-2 text-left text-sm"
+                      >
+                        아래로
+                      </button>
+                      <details
+                        data-visit-time
+                        className="group/visit-time relative"
+                      >
                         <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
-                          <span>{movingItemId === item.id ? "옮기는 중…" : "날짜 옮기기"}</span>
+                          <span>
+                            {savingTimeItemId === item.id
+                              ? "저장 중…"
+                              : "예약 시간 설정"}
+                          </span>
                           <span
                             aria-hidden="true"
-                            className="inline-block transition-transform group-open/move-day:rotate-180"
+                            className="inline-block transition-transform group-open/visit-time:rotate-180"
                           >
                             ▾
                           </span>
                         </summary>
 
-                        <div className="mt-1 max-h-52 overflow-y-auto border-t border-slate-200 pt-1 pl-2">
-                          {targetDays.map((day) => (
+                        <form
+                          className="mt-1 grid gap-1 border-t border-slate-200 pt-1 pl-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+
+                            const form = event.currentTarget;
+                            const startTime = new FormData(form).get(
+                              "startTime",
+                            );
+                            if (typeof startTime !== "string" || !startTime)
+                              return;
+
+                            const menu = form.closest<HTMLDetailsElement>(
+                              "details[data-itinerary-edit-menu]",
+                            );
+                            void handleSaveVisitTime(item.id, startTime, menu);
+                          }}
+                        >
+                          <label className="grid gap-1 px-3 py-2 text-sm">
+                            예약 시간
+                            <input
+                              key={item.start_time ?? "auto"}
+                              type="time"
+                              name="startTime"
+                              defaultValue={item.start_time?.slice(0, 5) ?? ""}
+                              required
+                              disabled={isEditing}
+                              className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm disabled:opacity-50"
+                            />
+                          </label>
+
+                          <button
+                            type="submit"
+                            disabled={isEditing}
+                            className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-teal-50 disabled:opacity-50"
+                          >
+                            저장
+                          </button>
+
+                          {item.time_mode === "fixed" && (
                             <button
-                              key={day.id}
                               type="button"
                               disabled={isEditing}
-                              onClick={() => void handleChangeVisitDay(item.id, day.id)}
-                              className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-teal-50 disabled:opacity-50"
+                              onClick={(event) => {
+                                const menu =
+                                  event.currentTarget.closest<HTMLDetailsElement>(
+                                    "details[data-itinerary-edit-menu]",
+                                  );
+                                void handleSaveVisitTime(item.id, null, menu);
+                              }}
+                              className="block w-full rounded-md px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                             >
-                              {day.day_number}일차 · {day.date}
+                              고정 해제
                             </button>
-                          ))}
-                        </div>
+                          )}
+                        </form>
                       </details>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveItem(item.id)}
-                      disabled={isEditing}
-                      className="w-full px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
-                    >
-                      {removingItemId === item.id ? "빼는 중…" : "일정에서 빼기"}
-                    </button>
-                  </div>
-                </div>
-              </details>
-              {route && (
-                <div className="mt-3">
-                  <label className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
-                    <span>↓ 다음 장소까지</span>
-                    <select
-                      aria-label={`${item.place_name}에서 다음 장소까지 이동수단`}
-                      value={route.transport_mode}
-                      disabled={isEditing}
-                      onChange={(event) => void handleChangeTransport(route, event.target.value)}
-                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm disabled:opacity-50"
-                    >
-                      {transportOptions.map(({ value, label }) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
-                    {savingRouteId === route.id && <span role="status">저장 중…</span>}
-                  </label>
+                      {targetDays.length > 0 && (
+                        <details
+                          data-move-day
+                          className="group/move-day relative"
+                        >
+                          <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
+                            <span>
+                              {movingItemId === item.id
+                                ? "옮기는 중…"
+                                : "날짜 옮기기"}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="inline-block transition-transform group-open/move-day:rotate-180"
+                            >
+                              ▾
+                            </span>
+                          </summary>
 
-                  {transportErrorRouteId === route.id && (
-                    <p role="alert" className="mt-1 text-sm text-red-700">
-                      이동수단을 바꾸지 못했어요. 다시 시도해 주세요.
-                    </p>
-                  )}
-                </div>
-              )}
-            </li>
-          ); })}
+                          <div className="mt-1 max-h-52 overflow-y-auto border-t border-slate-200 pt-1 pl-2">
+                            {targetDays.map((day) => (
+                              <button
+                                key={day.id}
+                                type="button"
+                                disabled={isEditing}
+                                onClick={() =>
+                                  void handleChangeVisitDay(item.id, day.id)
+                                }
+                                className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-teal-50 disabled:opacity-50"
+                              >
+                                {day.day_number}일차 · {day.date}
+                              </button>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(item.id)}
+                        disabled={isEditing}
+                        className="w-full px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
+                      >
+                        {removingItemId === item.id
+                          ? "빼는 중…"
+                          : "일정에서 빼기"}
+                      </button>
+                    </div>
+                  </div>
+                </details>
+                {route && (
+                  <div className="mt-3">
+                    <label className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                      <span>↓ 다음 장소까지</span>
+                      <select
+                        aria-label={`${item.place_name}에서 다음 장소까지 이동수단`}
+                        value={route.transport_mode}
+                        disabled={isEditing}
+                        onChange={(event) =>
+                          void handleChangeTransport(route, event.target.value)
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm disabled:opacity-50"
+                      >
+                        {transportOptions.map(({ value, label }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                      {savingRouteId === route.id && (
+                        <span role="status">저장 중…</span>
+                      )}
+                    </label>
+
+                    {transportErrorRouteId === route.id && (
+                      <p role="alert" className="mt-1 text-sm text-red-700">
+                        이동수단을 바꾸지 못했어요. 다시 시도해 주세요.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
           {mapContainer &&
             createPortal(<DayItineraryMap items={items} />, mapContainer)}
         </ol>
@@ -706,7 +802,8 @@ function DayItinerary({
       )}
       {placeFilter === "whole-trip" && wholeTripResult?.placeIds === null && (
         <p role="alert" className="text-sm text-red-700">
-          전체 일정을 불러오지 못했어요. 다른 필터를 선택한 뒤 다시 시도해 주세요.
+          전체 일정을 불러오지 못했어요. 다른 필터를 선택한 뒤 다시 시도해
+          주세요.
         </p>
       )}
       {visiblePlaces.length === 0 &&
@@ -719,9 +816,7 @@ function DayItinerary({
           key={place.id}
           className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-3"
         >
-          <span className="min-w-0 flex-1 font-medium">
-            {place.place_name}
-          </span>
+          <span className="min-w-0 flex-1 font-medium">{place.place_name}</span>
 
           <button
             type="button"
@@ -773,16 +868,21 @@ function DayTimelinePreview({
   dayId,
   isEditing,
   onPreviewChange,
+  onApplySuggestion,
 }: {
   tripId: string;
   dayId: string;
   isEditing: boolean;
   onPreviewChange: (result: TimelinePreview | null) => void;
+  onApplySuggestion: (itemIds: string[]) => Promise<void>;
 }) {
   const [startTime, setStartTime] = useState("10:00");
   const [preview, setPreview] = useState<TimelinePreview | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const [suggestion, setSuggestion] = useState<TimelineSuggestion | null>(null);
+  const [applyingSuggestion, setApplyingSuggestion] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -790,7 +890,8 @@ function DayTimelinePreview({
 
     setLoading(true);
     setPreview(null);
-    onPreviewChange(null)
+    setSuggestion(null);
+    onPreviewChange(null);
     setError("");
 
     try {
@@ -798,6 +899,9 @@ function DayTimelinePreview({
       setPreview(result);
       onPreviewChange(result);
     } catch (error) {
+      if (error instanceof TimelineConflictError) {
+        setSuggestion(error.suggestion);
+      }
       setError(
         error instanceof Error ? error.message : "시간표를 계산하지 못했어요.",
       );
@@ -821,7 +925,8 @@ function DayTimelinePreview({
             onChange={(event) => {
               setStartTime(event.target.value);
               setPreview(null);
-              onPreviewChange(null)
+              setSuggestion(null);
+              onPreviewChange(null);
               setError("");
             }}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -837,7 +942,43 @@ function DayTimelinePreview({
         </button>
       </form>
 
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      {suggestion && (
+        <div className="mt-2 space-y-2 rounded-md border border-amber-200 p-3 text-sm">
+          <p>제안 순서</p>
+          <p>{suggestion.place_names.join(" → ")}</p>
+          <p className="text-xs text-slate-600">예상 이동시간 기준</p>
+
+          <button
+            type="button"
+            disabled={applyingSuggestion}
+            onClick={async () => {
+              setApplyingSuggestion(true);
+
+              try {
+                await onApplySuggestion(suggestion.item_ids);
+                setSuggestion(null);
+                setError("");
+              } catch (error) {
+                setError(
+                  error instanceof Error
+                    ? error.message
+                    : "제안 순서를 적용하지 못했어요.",
+                );
+              } finally {
+                setApplyingSuggestion(false);
+              }
+            }}
+            className="rounded-md bg-teal-700 px-3 py-1.5 text-white disabled:opacity-50"
+          >
+            {applyingSuggestion ? "적용 중…" : "이 순서 적용"}
+          </button>
+        </div>
+      )}
 
       {preview && (
         <div className="space-y-2 text-sm">
@@ -853,8 +994,10 @@ function DayTimelinePreview({
             {preview.visits.map((visit) => (
               <li key={visit.item_id} className="space-y-1 py-2">
                 <p className="font-medium">
-                  {formatTimelineMinute(visit.start_minute)}–{formatTimelineMinute(visit.end_minute)}
-                  {" · "}{visit.place_name}
+                  {formatTimelineMinute(visit.start_minute)}–
+                  {formatTimelineMinute(visit.end_minute)}
+                  {" · "}
+                  {visit.place_name}
                   {visit.is_fixed && " · 예약 고정"}
                 </p>
 
@@ -865,9 +1008,7 @@ function DayTimelinePreview({
                 )}
 
                 {visit.travel_minutes_to_next !== null && (
-                  <p>
-                    {formatTravelToNext(visit)}
-                  </p>
+                  <p>{formatTravelToNext(visit)}</p>
                 )}
               </li>
             ))}

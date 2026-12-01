@@ -392,6 +392,21 @@ export type TimelinePreview = {
   end_minute: number | null;
 };
 
+export type TimelineSuggestion = {
+  item_ids: string[];
+  place_names: string[];
+};
+
+export class TimelineConflictError extends Error {
+  constructor(
+    message: string,
+    public readonly suggestion: TimelineSuggestion | null,
+  ) {
+    super(message);
+    this.name = "TimelineConflictError";
+  }
+}
+
 export async function getTimelinePreview(
   tripId: string,
   dayId: string,
@@ -402,6 +417,15 @@ export async function getTimelinePreview(
     `${API_BASE_URL}/api/trips/${tripId}/days/${dayId}/timeline-preview/?${query}`,
     { credentials: "include", cache: "no-store" },
   );
+
+  if (response.status === 409) {
+    const body = await response.json();
+
+    throw new TimelineConflictError(
+      typeof body.detail === "string" ? body.detail : "예약 시각에 늦어요.",
+      body.suggestion ?? null,
+    );
+  }
 
   if (!response.ok) {
     const body = await response.json().catch(() => null);

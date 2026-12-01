@@ -10,6 +10,23 @@ class FixedStartConflict(ValueError):
         )
 
 
+def move_previous_visit_after_fixed(
+    visit_count: int,
+    fixed_index: int,
+    fixed_indices: set[int],
+) -> list[int] | None:
+    previous_index = fixed_index - 1
+    if previous_index < 0 or previous_index in fixed_indices:
+        return None
+
+    order = list(range(visit_count))
+    order[previous_index], order[fixed_index] = (
+        order[fixed_index],
+        order[previous_index],
+    )
+    return order
+
+
 def calculate_day_timeline(
     start_minute: int,
     stay_minutes: list[int],
