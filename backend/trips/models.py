@@ -510,3 +510,8 @@ class ItineraryRoute(models.Model):
 
     def __str__(self):
         return f"{self.from_item} → {self.to_item}"
+
+
+class TmapDailyUsage(models.Model):
+    date = models.DateField(primary_key=True)
+    attempts = models.PositiveIntegerField(default=0)

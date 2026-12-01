@@ -1,12 +1,19 @@
 import json
 import os
 from math import ceil
+from zoneinfo import ZoneInfo
+
 from urllib.error import URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+from django.core.cache import cache
+from django.db.models import F
+from django.utils import timezone
+
+from .models import TmapDailyUsage
 
 
-def fetch_tmap_walking_minutes(origin, destination) -> int | None:
+def _request_tmap_walking_minutes(origin, destination) -> int | None:
     app_key = os.getenv("TMAP_APP_KEY")
     if not app_key:
         return None
@@ -54,3 +61,34 @@ def fetch_tmap_walking_minutes(origin, destination) -> int | None:
             return ceil(seconds / 60)
 
     return None
+
+
+def fetch_tmap_walking_minutes(origin, destination) -> int | None:
+    cache_key = f"tmap:walking:v1:{origin.x}:{origin.y}:{destination.x}:{destination.y}"
+    cached_minutes = cache.get(cache_key)
+    if cached_minutes is not None:
+        return cached_minutes
+
+    if not os.getenv("TMAP_APP_KEY"):
+        return None
+
+    daily_limit = int(os.getenv("TMAP_DAILY_CALL_LIMIT", "900"))
+    if daily_limit <= 0:
+        return None
+
+    today = timezone.localdate(timezone=ZoneInfo("Asia/Seoul"))
+    TmapDailyUsage.objects.get_or_create(date=today)
+
+    reserved = TmapDailyUsage.objects.filter(
+        date=today,
+        attempts__lt=daily_limit,
+    ).update(attempts=F("attempts") + 1)
+
+    if not reserved:
+        return None
+
+    minutes = _request_tmap_walking_minutes(origin, destination)
+    if minutes is not None:
+        cache.set(cache_key, minutes, timeout=3600)
+
+    return minutes
