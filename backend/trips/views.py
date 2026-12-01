@@ -410,7 +410,7 @@ class ItineraryItemViewSet(
         travel = []
         fixed_starts = {}
         estimated_stays = []
-        estimated_travel = []
+        travel_sources = []
 
         for index, item in enumerate(items):
             duration = item.duration_minutes
@@ -428,16 +428,18 @@ class ItineraryItemViewSet(
 
             if index + 1 < len(items):
                 next_item = items[index + 1]
+
                 if item.trip_place.place_id == next_item.trip_place.place_id:
                     travel.append(0)
-                    estimated_travel.append(False)
+                    travel_sources.append("no_travel")
                     continue
+
                 route = route_by_pair.get((item.pk, next_item.pk))
                 saved_duration = route.duration_minutes if route else None
-                estimated_travel.append(saved_duration is None)
 
                 if saved_duration is not None:
                     travel.append(saved_duration)
+                    travel_sources.append("saved")
                     continue
 
                 mode = (
@@ -449,15 +451,18 @@ class ItineraryItemViewSet(
                 if mode == "walking" and origin is not None and destination is not None:
                     walking_minutes = fetch_tmap_walking_minutes(origin, destination)
 
-                    if walking_minutes is None:
+                    if walking_minutes is not None:
+                        travel.append(walking_minutes)
+                        travel_sources.append("tmap")
+                    else:
                         distance_meters = origin.transform(5179, clone=True).distance(
                             destination.transform(5179, clone=True)
                         )
-                        walking_minutes = estimate_walking_minutes(distance_meters)
-
-                    travel.append(walking_minutes)
+                        travel.append(estimate_walking_minutes(distance_meters))
+                        travel_sources.append("straight_line")
                 else:
                     travel.append(20)
+                    travel_sources.append("fallback")
 
         try:
             timeline = calculate_day_timeline(
@@ -485,6 +490,7 @@ class ItineraryItemViewSet(
 
         visits = []
         for index, (item, (arrival, departure)) in enumerate(zip(items, timeline)):
+            source = travel_sources[index] if index < len(travel_sources) else None
             visits.append(
                 {
                     "item_id": str(item.pk),
@@ -496,8 +502,11 @@ class ItineraryItemViewSet(
                     "travel_minutes_to_next": travel[index]
                     if index < len(travel)
                     else None,
+                    "travel_to_next_source": source,
                     "travel_to_next_is_estimated": (
-                        estimated_travel[index] if index < len(travel) else None
+                        source in {"tmap", "straight_line", "fallback"}
+                        if source is not None
+                        else None
                     ),
                 }
             )

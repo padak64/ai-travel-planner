@@ -380,6 +380,13 @@ export type TimelinePreview = {
     is_fixed: boolean;
     stay_is_estimated: boolean;
     travel_minutes_to_next: number | null;
+    travel_to_next_source:
+      | "no_travel"
+      | "saved"
+      | "tmap"
+      | "straight_line"
+      | "fallback"
+      | null;
     travel_to_next_is_estimated: boolean | null;
   }[];
   end_minute: number | null;

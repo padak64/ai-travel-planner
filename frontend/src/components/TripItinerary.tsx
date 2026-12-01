@@ -750,6 +750,24 @@ function formatTimelineMinute(minute: number) {
   return dayOffset > 0 ? `+${dayOffset}일 ${clock}` : clock;
 }
 
+function formatTravelToNext(visit: TimelinePreview["visits"][number]) {
+  const minutes = visit.travel_minutes_to_next;
+  if (minutes === null) return null;
+
+  switch (visit.travel_to_next_source) {
+    case "no_travel":
+      return "이동 없음";
+    case "tmap":
+      return `↓ 다음 장소까지 약 ${minutes}분 · TMAP 경로 기준`;
+    case "straight_line":
+      return `↓ 다음 장소까지 약 ${minutes}분 · 직선거리 기준`;
+    case "fallback":
+      return `↓ 다음 장소까지 ${minutes}분 · 임시값`;
+    default:
+      return `↓ 다음 장소까지 ${minutes}분`;
+  }
+}
+
 function DayTimelinePreview({
   tripId,
   dayId,
@@ -848,11 +866,7 @@ function DayTimelinePreview({
 
                 {visit.travel_minutes_to_next !== null && (
                   <p>
-                    {visit.travel_minutes_to_next === 0 && !visit.travel_to_next_is_estimated
-                      ? "이동 없음"
-                      : `↓ 다음 장소까지 ${visit.travel_minutes_to_next}분${
-                          visit.travel_to_next_is_estimated ? " 추정" : ""
-                        }`}
+                    {formatTravelToNext(visit)}
                   </p>
                 )}
               </li>
