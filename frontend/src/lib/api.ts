@@ -342,6 +342,7 @@ export type ItineraryItem = {
   trip_place: string;
   start_time: string | null;
   time_mode: "auto" | "preferred" | "fixed";
+  duration_minutes: number | null;
 };
 
 export async function getTripDays(
@@ -681,11 +682,15 @@ export async function deleteTrip(tripId: string): Promise<void> {
   }
 }
 
+export type ItineraryItemTimeUpdate =
+  | { start_time: string | null }
+  | { duration_minutes: number | null };
+
 export async function updateItineraryItemTime(
   tripId: string,
   dayId: string,
   itemId: string,
-  startTime: string | null,
+  update: ItineraryItemTimeUpdate,
 ): Promise<ItineraryItem> {
   const csrfToken = await getCsrfToken();
   const response = await fetch(
@@ -697,7 +702,7 @@ export async function updateItineraryItemTime(
         "Content-Type": "application/json",
         "X-CSRFToken": csrfToken,
       },
-      body: JSON.stringify({ start_time: startTime }),
+      body: JSON.stringify(update),
     },
   );
 

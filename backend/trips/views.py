@@ -379,15 +379,26 @@ class ItineraryItemViewSet(
         TripDay.objects.select_for_update().get(pk=day.pk)
         item = self.get_object()
 
-        start_time = serializer.validated_data["start_time"]
-        item.start_time = start_time
+        data = serializer.validated_data
+        update_fields = ["end_time"]
+
+        # 시작 시각이나 체류시간이 바뀌면 종료 시각은 다시 계산한다.
         item.end_time = None
-        item.time_mode = (
-            ItineraryItem.TimeMode.FIXED
-            if start_time is not None
-            else ItineraryItem.TimeMode.AUTO
-        )
-        item.save(update_fields=["start_time", "end_time", "time_mode"])
+
+        if "start_time" in data:
+            item.start_time = data["start_time"]
+            item.time_mode = (
+                ItineraryItem.TimeMode.FIXED
+                if item.start_time is not None
+                else ItineraryItem.TimeMode.AUTO
+            )
+            update_fields.extend(["start_time", "time_mode"])
+
+        if "duration_minutes" in data:
+            item.duration_minutes = data["duration_minutes"]
+            update_fields.append("duration_minutes")
+
+        item.save(update_fields=update_fields)
 
         return Response(self.get_serializer(item).data)
 

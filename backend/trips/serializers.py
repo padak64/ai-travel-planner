@@ -272,5 +272,16 @@ class GenerateDraftSerializer(serializers.Serializer):
 class ItineraryItemTimeSerializer(serializers.Serializer):
     start_time = serializers.TimeField(
         allow_null=True,
+        required=False,
         input_formats=["%H:%M"],
     )
+    duration_minutes = serializers.IntegerField(
+        min_value=1,
+        allow_null=True,
+        required=False,
+    )
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError("예약 시각이나 체류시간을 입력해 주세요.")
+        return attrs
